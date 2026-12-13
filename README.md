@@ -1,76 +1,94 @@
-# Solve4Me — prototype de faisabilité
+# Solve4Me — feasibility prototype
 
-Console qui manipule des objets mathématiques **génériques**, raisonne avec une **base de théorèmes** et répond **True / False / Independent / Unknown** en justifiant ses réponses. Ce prototype sert à valider l'architecture ; ce n'est pas encore le produit.
+A console that handles **generic** mathematical objects, reasons with a **theorem base** and answers **True / False / Independent / Unknown**, with a justification for each answer. This prototype validates the architecture; it is not the product yet.
 
-## Lancer
+## Running it
 
 ```bash
-npm install
-npm run build              # → dist/s4m.cjs
-node dist/s4m.cjs          # console interactive
-node dist/s4m.cjs demo.s4m # exécute un script ligne par ligne
-npm test                   # les 5 scénarios de faisabilité (30 étapes)
-npm run typecheck
+node dist/s4m.cjs          # interactive console (prebuilt, no install needed)
+node dist/s4m.cjs demo.s4m # runs a script line by line
+
+npm install                # development tools, once
+npm test                   # the 5 feasibility scenarios (30 steps)
+npm run build              # rebuilds dist/s4m.cjs after a change
+npm run typecheck          # TypeScript type checking
 ```
 
-Il faut Node 18 ou plus. Giac (calcul formel, WebAssembly) est fourni dans `vendor/` et n'est chargé qu'au premier calcul qui en a besoin.
+Requires Node 18 or later. Giac (computer algebra, WebAssembly) ships in `vendor/` and is only loaded the first time a computation needs it.
 
-## Syntaxe
+## Syntax
 
 | Unicode | ASCII | |
 |---|---|---|
-| `Let x ∈ ℝ such that x > 0` | `Let x in RR st x > 0` | déclaration générique avec condition |
-| `Let G : Set` | idem | objet générique d'une sorte |
-| `Let a := 3` | idem | définition |
-| `Assume f is continuous` | idem | hypothèse ajoutée plus tard |
+| `Let x ∈ ℝ such that x > 0` | `Let x in RR st x > 0` | generic declaration with a condition |
+| `Let G : Set` | same | generic object of a given sort |
+| `Let a := 3` | same | definition |
+| `Assume f is continuous` | same | hypothesis added later |
 | `x ∈ ℝ ?` | `x in RR ?` | question |
-| `why x ∈ ℝ` | idem | question avec preuve |
-| `Unset E` | idem | suppression en cascade |
-| `factor(x^4 - 4) over ℚ` | `… over QQ` | calcul formel, corps explicite |
+| `why x ∈ ℝ` | same | question with its proof |
+| `Unset E` | same | cascading removal |
+| `factor(x^4 - 4) over ℚ` | `… over QQ` | computer algebra, explicit field |
 | `𝒫(E)`, `𝓕_A(A → B)`, `𝓕(A → B)` | `Pow(E)`, `App(A -> B)`, `Fun(A -> B)` | |
 | `∈ ∉ ⊂ ≤ ≥ ≠ ∧ ∨ ¬ ⇒ ∀` | `in notin subset <= >= != and or not => forall` | |
 | `ℕ ℤ ℚ ℝ ℂ` | `NN ZZ QQ RR CC` | |
 
+A line starting with `#` is a comment.
+
 ## Architecture
 
 ```
-src/syntax/s4m.peggy   grammaire (Peggy) : instructions, propositions, termes
-src/core/terms.ts      un seul type d'arbre pour objets et propositions ;
-                       unification, substitution, affichage
-src/core/kb.ts         contexte : objets déclarés, faits avec leur preuve,
-                       hypothèses, théorèmes ; cloné à chaque instruction
-src/core/deciders.ts   procédures de décision exactes (rationnels, ℕ ⊂ ℤ …)
-src/core/prover.ts     chaînage avant (règles « forward »), chaînage arrière,
-                       contradictions, décision à quatre valeurs
-src/core/witness.ts    recherche de deux exemples (→ Independent)
-src/core/engine.ts     exécution des instructions, atomicité, affichage
-src/cas/giac.ts        Giac : chargement, traduction, factorisation par corps
-theorems/base.s4m      base de théorèmes, écrite en syntaxe S4M
+src/syntax/s4m.peggy   grammar (Peggy): statements, propositions, terms
+src/core/terms.ts      a single tree type for objects and propositions;
+                       unification, substitution, printing
+src/core/kb.ts         context: declared objects, facts with their proof,
+                       hypotheses, theorems; cloned before each statement
+src/core/deciders.ts   exact decision procedures (rationals, ℕ ⊂ ℤ …)
+src/core/prover.ts     forward chaining ("forward" rules), backward chaining,
+                       contradictions, four-valued decision
+src/core/witness.ts    search for two examples (→ Independent)
+src/core/engine.ts     statement execution, atomicity, output
+src/core/setup.ts      engine with the standard theorem base loaded
+src/cas/giac.ts        Giac: loading, translation, factorisation per field
+src/cli/main.ts        terminal console (Node-specific)
+theorems/base.s4m      theorem base, written in S4M syntax
 ```
 
-### Comment une question est décidée
+Only `src/cli/main.ts` and the file loading in `src/cas/giac.ts` depend on Node. Everything else is plain TypeScript that will run unchanged in the browser.
 
-1. **Calcul direct**, si la proposition ne contient que des nombres : `1/2 ∈ ℕ`, `0 ≤ 1`.
-2. **Preuve** par chaînage arrière, à partir des faits et des théorèmes (profondeur 8).
-3. **Preuve de la négation**, par exemple `n < 3 ⇒ ¬(3 ≤ n)`.
-4. **Raisonnement par l'absurde** : on suppose la proposition dans une copie du contexte ; si le chaînage avant produit une contradiction, c'est False.
-5. **Deux exemples** : des valeurs qui respectent toutes les hypothèses, l'une rendant la proposition vraie et l'autre fausse → Independent.
-6. Sinon, **Unknown**.
+### How a question is decided
 
-### Ce qui est garanti
+1. **Direct computation**, when the proposition only involves numbers: `1/2 ∈ ℕ`, `0 ≤ 1`.
+2. **Proof** by backward chaining, from facts and theorems (depth 8).
+3. **Proof of the negation**, e.g. `n < 3 ⇒ ¬(3 ≤ n)`.
+4. **Proof by contradiction**: the proposition is assumed in a copy of the context; if forward chaining reaches a contradiction, the answer is False.
+5. **Two examples**: values satisfying every hypothesis, one making the proposition true and the other false → Independent.
+6. Otherwise, **Unknown**.
 
-- **Atomicité** : une instruction qui échoue (contradiction, nom inconnu, redéclaration) laisse le contexte intact.
-- **Contradiction** : détectée dès qu'un fait déduit est faux par calcul, ou dès qu'un fait et sa négation sont établis. Elle est expliquée par la chaîne de déductions.
-- **Justifications** : chaque fait garde sa preuve ; `why` l'affiche. Les théorèmes ajoutés par l'utilisateur sont signalés « ADMIS ».
+### Guarantees
 
-## Limites connues du prototype
+- **Atomicity**: a statement that fails (contradiction, unknown name, redeclaration) leaves the context untouched.
+- **Contradictions** are detected as soon as a derived fact is false by computation, or a fact and its negation are both established. The error message shows the chain of deductions.
+- **Justifications**: every fact keeps its proof; `why` prints it. Theorems added by the user are flagged "ADMIS" (admitted).
 
-- La base contient environ 15 théorèmes : juste ce qu'il faut pour les scénarios.
-- Les exemples (Independent) ne sont cherchés que parmi des nombres simples, pour des objets déclarés dans un ensemble de nombres ou un intervalle.
-- Pas encore d'ensembles en compréhension, de n-uplets, de relations, de `Group(…)`, ni de vérification par Giac des égalités et inégalités symboliques.
-- `Unset` est implémenté, mais pas testé dans les scénarios.
-- La console tourne sous Node ; Giac a été validé séparément dans le navigateur, en `file://` et dans un worker.
+### Adding a theorem
 
-## Licence
+No code change needed: add a line to `theorems/base.s4m`, then run `npm run build`.
 
-GNU GPL v3, comme Giac (`vendor/`), qui provient du paquet `@basthon/xcas-wasm`. Le fichier `vendor/giac.iife.cjs` est une version légèrement adaptée de ce paquet (module configurable de l'extérieur, binaire passé directement).
+```
+Theorem segment_nonempty: ∀ a, b, a ≤ b ⇒ [a, b] is nonempty
+```
+
+Add `(forward)` after the name for cheap rules that should be applied as soon as facts arrive.
+
+## Known limitations
+
+- The base holds about 15 theorems: just what the scenarios need.
+- Examples (Independent) are only searched among simple numbers, for objects declared in a number set or an interval.
+- Not implemented yet: set-builder notation, tuples, relations, `Group(…)`, symbolic equality and inequality checks through Giac.
+- `Unset` is implemented but not covered by the scenarios.
+- Console messages are in French.
+- The console runs on Node; Giac was validated separately in the browser, from `file://` and inside a worker.
+
+## License
+
+GNU GPL v3, like Giac (`vendor/`), which comes from the `@basthon/xcas-wasm` package. `vendor/giac.iife.cjs` is a slightly adapted version of that package (module configurable from outside, binary passed in directly).
