@@ -1,0 +1,25 @@
+# Base de théorèmes du prototype, écrite en syntaxe S4M.
+# "(forward)" : règle bon marché, appliquée dès qu'un fait arrive.
+
+# ----- Ensembles
+Theorem powerset_member (forward): ∀ E, S, E ∈ 𝒫(S) ⇒ E ⊂ S
+Theorem member_subset (forward): ∀ x, E, S, x ∈ E ∧ E ⊂ S ⇒ x ∈ S
+Theorem subset_trans (forward): ∀ A, B, C, A ⊂ B ∧ B ⊂ C ⇒ A ⊂ C
+
+# ----- Applications
+Theorem image_in_codomain (forward): ∀ f, A, B, f ∈ 𝓕_A(A → B) ⇒ f(A) ⊂ B
+Theorem bounded_image: ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f(A) is bounded ⇒ f is bounded
+
+# ----- Topologie de ℝ
+Theorem compact_segment: ∀ a, b, a ∈ ℝ ∧ b ∈ ℝ ∧ a ≤ b ⇒ [a, b] is compact
+Theorem continuous_image_compact: ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f is continuous ∧ A is compact ⇒ f(A) is compact
+Theorem compact_bounded: ∀ S, S ⊂ ℝ ∧ S is compact ⇒ S is bounded
+
+# ----- Ordre de ℝ
+Theorem lt_trans: ∀ a, b, c, a < b ∧ b < c ⇒ a < c
+Theorem lt_le_trans: ∀ a, b, c, a < b ∧ b ≤ c ⇒ a < c
+Theorem le_lt_trans: ∀ a, b, c, a ≤ b ∧ b < c ⇒ a < c
+Theorem le_trans: ∀ a, b, c, a ≤ b ∧ b ≤ c ⇒ a ≤ c
+Theorem lt_le: ∀ a, b, a < b ⇒ a ≤ b
+Theorem lt_not_ge: ∀ a, b, a < b ⇒ ¬(b ≤ a)
+Theorem le_not_gt: ∀ a, b, a ≤ b ⇒ ¬(b < a)

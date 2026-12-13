@@ -1,0 +1,20 @@
+{
+  "name": "solve4me-poc",
+  "version": "0.1.0",
+  "description": "Solve4Me — prototype de faisabilité (moteur de raisonnement + Giac)",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs --test",
+    "typecheck": "node scripts/gen-parser.mjs && tsc",
+    "start": "node dist/s4m.cjs"
+  },
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "peggy": "^4.2.0",
+    "typescript": "^7.0.2"
+  },
+  "private": true,
+  "type": "module"
+}

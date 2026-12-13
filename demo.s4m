@@ -1,0 +1,11 @@
+# Démo : un raisonnement de licence
+Let f ∈ App([0, 1] -> RR)
+f is bounded ?
+Assume f is continuous
+f is bounded ?
+Let x ∈ RR
+x > 0 ?
+Assume x > 2
+why x > 0
+Let E ∈ Pow(NN) st 1/2 in E
+factor(x^4 - 4) over QQ
