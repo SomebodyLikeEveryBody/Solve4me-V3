@@ -1,7 +1,7 @@
 {
   "name": "solve4me-poc",
   "version": "0.1.0",
-  "description": "Solve4Me — prototype de faisabilité (moteur de raisonnement + Giac)",
+  "description": "Solve4Me — feasibility prototype (reasoning engine + Giac)",
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node scripts/build.mjs --test",
@@ -16,5 +16,8 @@
     "typescript": "^7.0.2"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@basthon/xcas-wasm": "0.1.5"
+  }
 }

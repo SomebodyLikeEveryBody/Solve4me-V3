@@ -1,52 +1,12 @@
 /*
- * Giac (computer algebra), compiled to WebAssembly. Loaded lazily the first
- * time a computation needs it.
- *
- * Giac's JS glue expects a browser page; a few globals are stubbed so the
- * same build runs under Node (and in a Web Worker).
+ * Computer algebra through Giac: translation between S4M terms and Giac
+ * expressions, and factorisation over an explicit field. How Giac is loaded
+ * is environment-specific (see giac-runtime.ts).
  */
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import { show, type Term } from '../core/terms';
+import { giac, type GiacEval } from './giac-runtime';
 
-type Eval = (cmd: string) => string;
-let giacPromise: Promise<Eval> | null = null;
-
-export function vendorDir(): string {
-  return process.env.S4M_VENDOR ?? join(__dirname, '..', 'vendor');
-}
-
-function loadGiac(): Promise<Eval> {
-  return new Promise((resolve) => {
-    const g = globalThis as Record<string, unknown>;
-    g.window ??= globalThis;
-    g.innerWidth ??= 800;
-    g.innerHeight ??= 600;
-    g.document ??= {
-      getElementById: () => null,
-      createElement: () => ({ getContext: () => null, style: {} }),
-      addEventListener() {},
-      body: { appendChild() {} },
-    };
-    const module = {
-      wasmBinary: readFileSync(join(vendorDir(), 'giac.wasm')),
-      print() {},
-      printErr() {},
-      onRuntimeInitialized() {
-        const ccall = (module as unknown as { ccall: (...a: unknown[]) => string }).ccall;
-        resolve((cmd) => ccall('caseval', 'string', ['string'], [cmd]));
-      },
-    };
-    g.__giacModule = module;
-    createRequire(__filename)(join(vendorDir(), 'giac.iife.cjs'));
-  });
-}
-
-export function giac(): Promise<Eval> {
-  giacPromise ??= loadGiac();
-  return giacPromise;
-}
+type Eval = GiacEval;
 
 // ------------------------------------------------------------------ S4M ↔ Giac
 
@@ -64,19 +24,27 @@ export function toGiac(t: Term): string {
         case 'div': return `(${a[0]}/${a[1]})`;
         case 'neg': return `(-${a[0]})`;
         case 'pow': return `(${a[0]}^${a[1]})`;
+        case 'pi': return 'pi';
       }
+      if (t.op.startsWith('fn:')) return `${t.op.slice(3)}(${a[0]})`;
     }
   }
-  throw new Error(`Non traduisible pour Giac : ${show(t)}`);
+  throw new Error(`Cannot be translated for Giac: ${show(t)}`);
 }
 
 /** Giac output → readable text with the user's names back. */
 export function fromGiac(s: string): string {
   return s
+    // This Giac build appends a decimal value to irrational results ("sqrt(2)=1.414…").
+    // S4M stays exact: the decimal is only given on request, with approx().
+    .replace(/=[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/, '')
     .replace(/s4m_/g, '')
-    .replace(/sqrt\(([^()]+)\)/g, '√$1')
-    .replace(/\*/g, '·')
-    .replace(/\(-i\)/g, '(−i)');
+    .replace(/abs\(([^()]+)\)/g, '|$1|')
+    // √2 for a single token, √(π-3) otherwise: "√pi-3" would read as (√π) - 3.
+    .replace(/sqrt\(([\w.]+)\)/g, '√$1')
+    .replace(/sqrt\(/g, '√(')
+    .replace(/\bpi\b/g, 'π')
+    .replace(/\*/g, '·');
 }
 
 function variablesOf(t: Term, out = new Set<string>()): Set<string> {
@@ -85,10 +53,151 @@ function variablesOf(t: Term, out = new Set<string>()): Set<string> {
   return out;
 }
 
+/** Exact simplified value of an expression (domains already checked by the engine). */
+export async function evaluate(expr: Term): Promise<string> {
+  const ev = await giac();
+  const r = ev(`simplify(${toGiac(expr)})`);
+  if (/error|Error|undef/.test(r)) throw new Error(`Giac: ${r}`);
+  return fromGiac(r);
+}
+
+/**
+ * True if Giac simplifies a − b to 0, i.e. a = b is an algebraic identity.
+ * False means only "not shown to be 0", never a ≠ b.
+ */
+export async function differenceIsZero(a: Term, b: Term): Promise<boolean> {
+  let cmd: string;
+  try {
+    cmd = `simplify((${toGiac(a)})-(${toGiac(b)}))`;
+  } catch {
+    return false; // not an algebraic expression (a set, a function…)
+  }
+  const ev = await giac();
+  return fromGiac(ev(cmd)) === '0';
+}
+
+/** Decimal value of a closed expression, 10 significant digits. */
+export async function approximate(expr: Term, digits = 10): Promise<string> {
+  const ev = await giac();
+  const r = ev(`evalf(${toGiac(expr)},${digits})`);
+  if (/error|Error|undef/.test(r)) throw new Error(`Giac: ${r}`);
+  return fromGiac(r);
+}
+
+/**
+ * The decimal number closest to a closed real expression with `digits`
+ * significant digits, as an exact rational, and its number of decimals.
+ * It is computed with roundExact, so it is exact (π to 10 digits is exactly
+ * 3141592654/10^9), and half-way cases round away from zero.
+ */
+export async function approximateExact(expr: Term, digits: number): Promise<{ value: Term; places: number }> {
+  const ev = await giac();
+  const g = toGiac(expr);
+  if (fromGiac(ev(`simplify(${g})`)) === '0') return { value: { t: 'num', p: 0n, q: 1n }, places: 0 };
+  // Order of magnitude: |x| = m·10^e with 1 ≤ m < 10.
+  const e = decimalExponent(fromGiac(ev(`evalf(abs(${g}),30)`)));
+  if (e === null) throw new Error(`approx: Giac could not evaluate ${show(expr)}`);
+  const places = digits - 1 - e;
+  if (places >= 0) return { value: await roundExact(expr, 'round', places), places };
+  // Fewer digits than the integer part: round at the tens, hundreds…
+  const unit = 10n ** BigInt(-places);
+  const k = await roundExact({ t: 'op', op: 'div', args: [expr, { t: 'num', p: unit, q: 1n }] }, 'round', 0);
+  return { value: { t: 'num', p: (k as { p: bigint }).p * unit, q: 1n }, places: 0 };
+}
+
+/** e such that the positive decimal s is m·10^e with 1 ≤ m < 10: "314.1" → 2, "0.0031" → -3, "1.2e-25" → -25. */
+function decimalExponent(s: string): number | null {
+  const m = /^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/.exec(s.trim());
+  if (!m) return null;
+  const int = m[1].replace(/^0+/, '');
+  const frac = m[2] ?? '';
+  const shift = Number(m[3] ?? '0');
+  if (int) return int.length - 1 + shift;
+  const lead = frac.search(/[1-9]/);
+  return lead < 0 ? null : -(lead + 1) + shift;
+}
+
+export type Rounding = 'round' | 'floor' | 'ceil';
+
+/**
+ * Exact rounding of a closed real expression at the `places`-th decimal:
+ * the result is the rational k / 10^places. round() rounds half away from
+ * zero (2.5 → 3, -2.5 → -3).
+ *
+ * Giac's own floor() falls back on an approximate value for irrational
+ * numbers and may then be wrong. So:
+ *   1. if the scaled value simplifies to a rational, k is computed exactly;
+ *   2. otherwise it is computed from a decimal value with far more digits
+ *      than needed, and if that value is too close to a boundary for k to be
+ *      certain, an error is raised rather than a possibly wrong answer.
+ */
+export async function roundExact(expr: Term, kind: Rounding, places: number): Promise<Term> {
+  const ev = await giac();
+  const g = toGiac(expr);
+  if (fromGiac(ev(`simplify(im(${g}))`)) !== '0') throw new Error(`${kind}: a real number is expected`);
+  const scaled = `(${g})*10^${places}`;
+  const denominator = 10n ** BigInt(places);
+
+  const exact = /^(-?\d+)(?:\/(\d+))?$/.exec(fromGiac(ev(`simplify(${scaled})`)));
+  if (exact) {
+    const k = roundRational(BigInt(exact[1]), BigInt(exact[2] ?? '1'), kind);
+    return { t: 'num', p: k, q: denominator };
+  }
+
+  // Irrational: enough digits to cover the integer part plus a wide safety margin.
+  const magnitude = parseDecimal(fromGiac(ev(`evalf(abs(${scaled}),20)`)));
+  const integerDigits = magnitude ? magnitude.int.toString().length : 1;
+  const value = parseDecimal(fromGiac(ev(`evalf(${scaled},${integerDigits + 40})`)));
+  if (!value) throw new Error(`${kind}: Giac could not evaluate ${show(expr)}`);
+  const frac = value.frac.padEnd(30, '0').slice(0, 30);
+  const ambiguous =
+    kind === 'round'
+      ? /^(49{29}|50{29})$/.test(frac)
+      : /^(0{30}|9{30})$/.test(frac);
+  if (ambiguous) {
+    throw new Error(`${kind}: ${show(expr)} is too close to a rounding boundary to be rounded exactly`);
+  }
+  const fracIsZero = /^0+$/.test(frac);
+  let k: bigint;
+  if (kind === 'round') k = value.int + (frac >= '5' ? 1n : 0n); // on |x|: half away from zero
+  else if (kind === 'floor') k = value.neg && !fracIsZero ? value.int + 1n : value.int;
+  else k = !value.neg && !fracIsZero ? value.int + 1n : value.int;
+  return { t: 'num', p: value.neg ? -k : k, q: denominator };
+}
+
+function roundRational(p: bigint, q: bigint, kind: Rounding): bigint {
+  const floorDiv = (a: bigint, b: bigint) => (a >= 0n ? a / b : -((-a + b - 1n) / b));
+  if (kind === 'floor') return floorDiv(p, q);
+  if (kind === 'ceil') return -floorDiv(-p, q);
+  const abs = p < 0n ? -p : p;
+  const r = (2n * abs + q) / (2n * q); // floor(|x| + 1/2)
+  return p < 0n ? -r : r;
+}
+
+/** "−1414.2135…", "1.23e+20" → sign, integer part and fractional digits of the absolute value. */
+function parseDecimal(s: string): { neg: boolean; int: bigint; frac: string } | null {
+  const m = /^(-)?(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/.exec(s.trim());
+  if (!m) return null;
+  let digits = m[2] + (m[3] ?? '');
+  let point = m[2].length + Number(m[4] ?? 0);
+  if (point < 0) {
+    digits = '0'.repeat(-point) + digits;
+    point = 0;
+  }
+  if (point > digits.length) digits = digits.padEnd(point, '0');
+  return { neg: m[1] === '-', int: BigInt(digits.slice(0, point) || '0'), frac: digits.slice(point) };
+}
+
+/** The square roots of a number in ℂ, for error messages ("in ℂ, ±2i"). */
+export async function complexSquareRoots(value: Term): Promise<string> {
+  const ev = await giac();
+  return fromGiac(ev(`csolve(z^2=${toGiac(value)},z)`).replace(/^list\[|\]$/g, '')).replace(/,/g, ' and ');
+}
+
 /** Factorisation over ℚ, ℝ or ℂ — the field is always explicit. */
 export async function factorOver(expr: Term, field: 'Q' | 'R' | 'C'): Promise<string> {
   const vars = [...variablesOf(expr)];
-  if (vars.length !== 1) throw new Error('factor : un polynôme à une seule variable est attendu');
+  if (vars.length !== 1) throw new Error('factor: a polynomial in a single variable is expected');
   const ev = await giac();
   const x = `s4m_${vars[0]}`;
   const p = toGiac(expr);
@@ -96,13 +205,13 @@ export async function factorOver(expr: Term, field: 'Q' | 'R' | 'C'): Promise<st
 
   if (field === 'C') {
     const r = ev(`cfactor(${p})`);
-    if (giacError(r)) throw new Error(`Giac : ${r}`);
+    if (giacError(r)) throw new Error(`Giac: ${r}`);
     return fromGiac(r);
   }
 
   // Over ℚ: Giac's factors() returns [f1, m1, f2, m2, …] with irreducible fi ∈ ℚ[x].
   const list = ev(`factors(${p})`);
-  if (giacError(list)) throw new Error(`Giac : ${list}`);
+  if (giacError(list)) throw new Error(`Giac: ${list}`);
   const items = splitTopLevel(list.replace(/^\[|\]$/g, ''));
   const pairs: [string, number][] = [];
   for (let i = 0; i < items.length; i += 2) pairs.push([items[i], Number(items[i + 1])]);

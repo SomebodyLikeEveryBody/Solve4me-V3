@@ -27,6 +27,13 @@ const MAX_COMBINATIONS = 2000;
 
 function candidatesFor(set: Term): Term[] | null {
   if (set.t === 'set') return CANDIDATES[set.name];
+  // Values are then filtered by the hypotheses, so a superset of candidates is enough.
+  if (set.t === 'op' && (set.op === 'setminus' || set.op === 'inter')) return candidatesFor(set.args[0]);
+  if (set.t === 'op' && set.op === 'union') {
+    const l = candidatesFor(set.args[0]);
+    const r = candidatesFor(set.args[1]);
+    return l && r ? [...l, ...r] : null;
+  }
   if (set.t === 'op' && set.op === 'finite' && set.args.every((a) => a.t === 'num')) return set.args;
   if (set.t === 'op' && ['icc', 'ioo', 'ico', 'ioc'].includes(set.op)) {
     const [a, b] = set.args;

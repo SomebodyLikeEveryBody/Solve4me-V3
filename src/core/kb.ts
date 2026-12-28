@@ -11,6 +11,21 @@ export interface Proof {
   kind: 'hyp' | 'thm' | 'admitted' | 'decider' | 'absurd';
   label: string;
   children: Proof[];
+  /** For a hypothesis: the statement number (or script line) that stated it. */
+  at?: number;
+}
+
+/**
+ * How the user's statements are referred to in messages:
+ * - 'statement': by execution number, shown next to each result (notebook, console);
+ * - 'line': by line of the script file.
+ */
+export type RefStyle = 'statement' | 'line';
+
+/** "statement 4", "statements 1, 3 and 4", "line 4", "lines 1 and 4". */
+export function formatRefs(style: RefStyle, ns: number[]): string {
+  if (ns.length === 1) return `${style} ${ns[0]}`;
+  return `${style}s ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`;
 }
 
 export interface Fact {
@@ -33,7 +48,12 @@ export interface SymbolInfo {
   kind: 'generic' | 'defined';
   sort: string | null;
   value: Term | null;
-  line: number;
+  /** Declaration order, to know which objects depend on which. */
+  order: number;
+  /** Where it was declared, as shown to the user. */
+  at: number;
+  /** For an object defined by a rounding (d := approx(π)): its value as a decimal, 3.141592654. */
+  shownAs?: string;
 }
 
 export class KB {
@@ -41,7 +61,8 @@ export class KB {
   symbols = new Map<string, SymbolInfo>();
   theorems: Theorem[] = [];
   /** User hypotheses (memberships, "such that", Assume), used to look for examples. */
-  hyps: { prop: Term; line: number }[] = [];
+  hyps: { prop: Term; at: number }[] = [];
+  refStyle: RefStyle = 'statement';
 
   clone(): KB {
     const k = new KB();
@@ -49,6 +70,7 @@ export class KB {
     k.symbols = new Map(this.symbols);
     k.theorems = [...this.theorems];
     k.hyps = [...this.hyps];
+    k.refStyle = this.refStyle;
     return k;
   }
 

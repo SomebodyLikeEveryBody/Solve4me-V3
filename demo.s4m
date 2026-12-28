@@ -1,4 +1,4 @@
-# Démo : un raisonnement de licence
+# Demo: undergraduate-level reasoning
 Let f ∈ App([0, 1] -> RR)
 f is bounded ?
 Assume f is continuous

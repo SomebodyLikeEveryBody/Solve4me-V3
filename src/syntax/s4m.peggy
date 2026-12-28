@@ -1,4 +1,6 @@
 // S4M console syntax (proof of concept).
+// A line is a statement: a declaration, a hypothesis, a question (a
+// proposition) or an expression to evaluate.
 // Every construction has a Unicode form and an ASCII alias:
 //   ∈ in   ∉ notin   ⊂ subset   ≤ <=   ≥ >=   ≠ !=   ∧ and   ∨ or   ¬ not
 //   ⇒ =>   ∀ forall   → ->   ℝ RR   ℕ NN   ℤ ZZ   ℚ QQ   ℂ CC
@@ -7,7 +9,8 @@
 {{
   const KEYWORDS = new Set([
     'Let', 'Assume', 'Theorem', 'Unset', 'why', 'Why', 'is', 'in', 'notin', 'subset',
-    'and', 'or', 'not', 'such', 'that', 'st', 'over', 'forall', 'forward',
+    'and', 'or', 'not', 'such', 'that', 'st', 'over', 'forall', 'forward', 'approx', 'pi',
+    'sqrt', 'exp', 'ln', 'sin', 'cos', 'tan', 'abs', 'round', 'floor', 'ceil', 'union', 'inter',
   ]);
   const op = (o, ...args) => ({ t: 'op', op: o, args });
   const fold = (head, tail) => tail.reduce((l, [o, r]) => op(o, l, r), head);
@@ -26,6 +29,7 @@ Statement
   / WhyStatement
   / FactorStatement
   / Query
+  / Evaluate
 
 // ------------------------------------------------------------ statements
 
@@ -63,6 +67,10 @@ FactorStatement
 
 Query
   = prop:Prop _ "?"? { return { kind: 'query', prop }; }
+
+// Anything that is not a proposition is an expression to evaluate: "2*a".
+Evaluate
+  = expr:Term { return { kind: 'eval', expr }; }
 
 // ------------------------------------------------------------ propositions
 
@@ -108,13 +116,27 @@ Forall = "∀" / "forall" !IdentChar
 
 Term = Additive
 
+// + and - (also between sets: ℝ - {1} is a set difference, decided by the
+// engine from the operands), ∪ union, ∖ set difference.
 Additive
-  = h:Multiplicative t:(_ o:[+−-] _ r:Multiplicative { return [o === '+' ? 'add' : 'sub', r]; })*
+  = h:Multiplicative t:(_ o:AddOp _ r:Multiplicative { return [o, r]; })*
     { return fold(h, t); }
 
+AddOp
+  = "+" { return 'add'; }
+  / [−-] { return 'sub'; }
+  / ("∪" / "union" !IdentChar) { return 'union'; }
+  / ("∖" / "\\") { return 'setminus'; }
+
+// * · / and ∩ intersection (binds tighter than ∪, as usual).
 Multiplicative
-  = h:Unary t:(_ o:("*" / "·" / "/") _ r:Unary { return [o === '/' ? 'div' : 'mul', r]; })*
+  = h:Unary t:(_ o:MulOp _ r:Unary { return [o, r]; })*
     { return fold(h, t); }
+
+MulOp
+  = ("*" / "·") { return 'mul'; }
+  / "/" { return 'div'; }
+  / ("∩" / "inter" !IdentChar) { return 'inter'; }
 
 Unary
   = ("-" / "−") _ u:Unary { return op('neg', u); }
@@ -130,6 +152,15 @@ Postfix
 
 Primary
   = Number
+  / ("π" / "pi" !IdentChar) { return op('pi'); }
+  / name:BuiltinName _ "(" _ a:Term _ ")" { return op('fn:' + name, a); }
+  // round / floor / ceil (e, n): exact rounding at the n-th decimal place (0 by default).
+  / name:RoundingName _ "(" _ a:Term places:(_ "," _ @Term)? _ ")"
+    { return op('fn:' + name, a, places ?? { t: 'num', p: 0n, q: 1n }); }
+  // approx(e, n): decimal value with n significant digits (10 by default).
+  / "approx" _ "(" _ a:Term digits:(_ "," _ @Term)? _ ")"
+    { return op('fn:approx', a, digits ?? { t: 'num', p: 10n, q: 1n }); }
+  / "√" _ a:Primary { return op('fn:sqrt', a); }
   / Interval
   / SetConst
   / ("𝒫" / "Pow" !IdentChar) _ "(" _ e:Term _ ")" { return op('Pow', e); }
@@ -140,6 +171,12 @@ Primary
   / name:Ident { return { t: 'sym', name }; }
 
 Arrow = "→" / "->"
+
+BuiltinName
+  = name:$("sqrt" / "exp" / "ln" / "sin" / "cos" / "tan" / "abs") !IdentChar { return name; }
+
+RoundingName
+  = name:$("round" / "floor" / "ceil") !IdentChar { return name; }
 
 Interval
   = o:[[\]] _ a:Term _ "," _ b:Term _ c:[[\]]
@@ -155,8 +192,11 @@ SetConst
   / ("ℝ" / "RR" !IdentChar) { return { t: 'set', name: 'R' }; }
   / ("ℂ" / "CC" !IdentChar) { return { t: 'set', name: 'C' }; }
 
+// Integers and decimals, with a point as decimal separator. A decimal is read
+// as an exact rational: 2.5 is 25/10 (reduced to 5/2 later), never a float.
 Number
-  = d:$[0-9]+ { return { t: 'num', p: BigInt(d), q: 1n }; }
+  = i:$[0-9]+ f:("." @$[0-9]+)?
+    { return f === null ? { t: 'num', p: BigInt(i), q: 1n } : { t: 'num', p: BigInt(i + f), q: 10n ** BigInt(f.length) }; }
 
 TermList = h:Term t:(_ "," _ @Term)* { return [h, ...t]; }
 

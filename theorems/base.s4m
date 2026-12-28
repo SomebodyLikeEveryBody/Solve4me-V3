@@ -1,25 +1,33 @@
-# Base de théorèmes du prototype, écrite en syntaxe S4M.
-# "(forward)" : règle bon marché, appliquée dès qu'un fait arrive.
+# Prototype theorem base, written in S4M syntax.
+# "(forward)": cheap rule, applied as soon as a fact arrives.
 
-# ----- Ensembles
+# ----- Sets
 Theorem powerset_member (forward): ∀ E, S, E ∈ 𝒫(S) ⇒ E ⊂ S
 Theorem member_subset (forward): ∀ x, E, S, x ∈ E ∧ E ⊂ S ⇒ x ∈ S
 Theorem subset_trans (forward): ∀ A, B, C, A ⊂ B ∧ B ⊂ C ⇒ A ⊂ C
 
-# ----- Applications
+# ----- Maps
 Theorem image_in_codomain (forward): ∀ f, A, B, f ∈ 𝓕_A(A → B) ⇒ f(A) ⊂ B
 Theorem bounded_image: ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f(A) is bounded ⇒ f is bounded
 
-# ----- Topologie de ℝ
+# ----- Topology of ℝ
 Theorem compact_segment: ∀ a, b, a ∈ ℝ ∧ b ∈ ℝ ∧ a ≤ b ⇒ [a, b] is compact
 Theorem continuous_image_compact: ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f is continuous ∧ A is compact ⇒ f(A) is compact
 Theorem compact_bounded: ∀ S, S ⊂ ℝ ∧ S is compact ⇒ S is bounded
 
-# ----- Ordre de ℝ
-Theorem lt_trans: ∀ a, b, c, a < b ∧ b < c ⇒ a < c
-Theorem lt_le_trans: ∀ a, b, c, a < b ∧ b ≤ c ⇒ a < c
-Theorem le_lt_trans: ∀ a, b, c, a ≤ b ∧ b < c ⇒ a < c
-Theorem le_trans: ∀ a, b, c, a ≤ b ∧ b ≤ c ⇒ a ≤ c
-Theorem lt_le: ∀ a, b, a < b ⇒ a ≤ b
-Theorem lt_not_ge: ∀ a, b, a < b ⇒ ¬(b ≤ a)
-Theorem le_not_gt: ∀ a, b, a ≤ b ⇒ ¬(b < a)
+# ----- Order of ℝ
+# Transitivity, x < y ⇒ x ≤ y, x < y ⇒ x ≠ y… are not theorems: linear arithmetic
+# decides them (src/core/linear.ts). Only facts it cannot compute are stated here,
+# as forward rules so that it can use them.
+Theorem nat_nonneg (forward): ∀ n, n ∈ ℕ ⇒ 0 ≤ n
+Theorem sq_nonneg (forward): ∀ a, a ∈ ℝ ⇒ 0 ≤ a^2
+
+# ----- Set operations
+Theorem setminus_left (forward): ∀ x, A, B, x ∈ A ∖ B ⇒ x ∈ A
+Theorem setminus_right (forward): ∀ x, A, B, x ∈ A ∖ B ⇒ ¬(x ∈ B)
+Theorem setminus_intro: ∀ x, A, B, x ∈ A ∧ ¬(x ∈ B) ⇒ x ∈ A ∖ B
+Theorem inter_left (forward): ∀ x, A, B, x ∈ A ∩ B ⇒ x ∈ A
+Theorem inter_right (forward): ∀ x, A, B, x ∈ A ∩ B ⇒ x ∈ B
+Theorem inter_intro: ∀ x, A, B, x ∈ A ∧ x ∈ B ⇒ x ∈ A ∩ B
+Theorem union_left: ∀ x, A, B, x ∈ A ⇒ x ∈ A ∪ B
+Theorem union_right: ∀ x, A, B, x ∈ B ⇒ x ∈ A ∪ B

@@ -1,0 +1,160 @@
+:root {
+  --paper: #fbfaf7;
+  --ink: #1f1f1c;
+  --muted: #8a867d;
+  --line: #e6e2d8;
+  --accent: #2f5d8a;
+  --true: #2d7a4c;
+  --false: #b3261e;
+  --independent: #9a6400;
+  --unknown: #6d6a63;
+  --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgba(251, 250, 247, 0.95);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 1.25rem;
+}
+
+.bar { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+.bar button { padding: 0.25rem 0.5rem; }
+@media (max-width: 1100px) { .brand span { display: none; } }
+.brand { font-weight: 650; margin-right: 0.8rem; }
+.brand span { font-weight: 400; color: var(--muted); font-size: 0.85em; margin-left: 0.3rem; }
+
+button {
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+#kernel-status { margin-left: auto; font-size: 0.8rem; color: var(--muted); }
+#kernel-status::before { content: "●"; margin-right: 0.35rem; color: var(--true); }
+#kernel-status[data-status="busy"]::before,
+#kernel-status[data-status="loading-giac"]::before,
+#kernel-status[data-status="starting"]::before { color: var(--independent); }
+
+#palette { display: flex; gap: 0.25rem; flex-wrap: wrap; margin-top: 0.4rem; }
+#palette button { font-family: var(--mono); padding: 0.1rem 0.45rem; min-width: 2rem; }
+
+#help {
+  max-width: 1000px;
+  margin: 1rem auto 0;
+  padding: 0.6rem 1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+#help[hidden] { display: none; }
+#help table { border-collapse: collapse; width: 100%; }
+#help td { padding: 0.2rem 0.5rem; border-bottom: 1px solid var(--line); }
+#help code { font-family: var(--mono); font-size: 0.8rem; }
+
+main { max-width: 1000px; margin: 0 auto; padding: 1rem 1.25rem 40vh; }
+
+.cell {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.2rem 1fr;
+  gap: 0.5rem;
+  padding: 0.4rem 0.4rem 0.4rem 0;
+  border-left: 4px solid transparent;
+  border-radius: 4px;
+}
+.cell:focus { outline: none; }
+/* Room above each cell for its toolbar, which sits on its top edge. */
+.cell + .cell { margin-top: 0.6rem; }
+
+/* Command mode: the cell is selected (blue bar, as in Jupyter). */
+.cell.selected { border-left-color: var(--accent); background: rgba(47, 93, 138, 0.05); }
+/* Edit mode: the caret is in the cell's text (green bar). */
+.cell.selected.editing { border-left-color: var(--true); background: transparent; }
+.counter {
+  font: 12px/2.2 var(--mono);
+  color: var(--muted);
+  text-align: right;
+}
+.cell[data-state="running"] .counter { color: var(--independent); }
+/* The prompt is the drag handle. */
+.counter { cursor: grab; user-select: none; }
+.counter:active { cursor: grabbing; }
+.cell.dragging { opacity: 0.4; }
+.drop-line { height: 3px; margin: -1.5px 0; border-radius: 2px; background: var(--accent); }
+
+textarea {
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  background: #fff;
+  color: var(--ink);
+  font: 13px/1.55 var(--mono);
+}
+textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47, 93, 138, 0.12); }
+.cell[data-state="error"] textarea { border-left: 3px solid var(--false); }
+
+.output:empty { display: none; }
+.output { margin-top: 0.3rem; }
+/* Statement number, the one messages refer to ("statement 4"). */
+.result-row { display: grid; grid-template-columns: 2.2em 1fr; align-items: start; }
+.statement-no { font: 11px/2.3 var(--mono); color: var(--muted); text-align: right; padding-right: 0.5em; margin-top: 0.2rem; user-select: none; }
+.result {
+  margin: 0.2rem 0 0;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  font: 12.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #f3f1ec;
+}
+.result.true { border-left: 3px solid var(--true); }
+.result.false { border-left: 3px solid var(--false); }
+.result.independent { border-left: 3px solid var(--independent); }
+.result.unknown { border-left: 3px solid var(--unknown); }
+.result.echo { background: transparent; color: var(--muted); padding-top: 0.1rem; padding-bottom: 0.1rem; }
+.result.error { background: #fbeceb; color: var(--false); }
+
+/* Cell toolbar: a small horizontal bar on the top right corner, on hover or when the cell is selected. */
+.tools {
+  position: absolute;
+  top: -0.6rem;
+  right: 0.5rem;
+  z-index: 1;
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.cell:hover .tools, .cell.selected .tools { opacity: 1; pointer-events: auto; }
+.tools button { padding: 0 0.45rem; font-size: 0.75rem; line-height: 1.4rem; border-color: transparent; }
+.tools button:hover { border-color: var(--accent); }
