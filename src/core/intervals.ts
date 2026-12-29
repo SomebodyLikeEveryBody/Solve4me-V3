@@ -19,6 +19,8 @@ const SCALE = 10n ** 40n;
 const PI_DIGITS = 314159265358979323846264338327950288419716939937510n;
 const PI_DEN = 10n ** 50n;
 const PI: Interval = { lo: { p: PI_DIGITS - 1n, q: PI_DEN }, hi: { p: PI_DIGITS + 1n, q: PI_DEN } };
+const E_DIGITS = 271828182845904523536028747135266249775724709369995n; // ⅇ, 50 decimals
+const E: Interval = { lo: { p: E_DIGITS - 1n, q: PI_DEN }, hi: { p: E_DIGITS + 1n, q: PI_DEN } };
 
 // ------------------------------------------------------------------ rationals
 
@@ -46,12 +48,20 @@ function up(a: Q): Q {
 }
 const tidy = (i: Interval): Interval => ({ lo: down(i.lo), hi: up(i.hi) });
 
+/**
+ * ⌊√n⌋ exactly, by Newton's method on integers. (A floating-point first guess
+ * loses precision for large n, and stepping up from it one unit at a time
+ * could take forever: √17 to 40 digits needs n ≈ 10⁸⁰.)
+ */
 function isqrt(n: bigint): bigint {
   if (n < 2n) return n;
-  let x = BigInt(Math.floor(Math.sqrt(Number(n))));
-  while (x * x > n) x = (x + n / x) / 2n;
-  while ((x + 1n) * (x + 1n) <= n) x++;
-  return x;
+  // Start above the root: 2^⌈bits/2⌉ ≥ √n. Then x decreases strictly until ⌊√n⌋.
+  let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
 }
 
 /** Lower and upper bounds of √a, a ≥ 0, at 10^-40. */
@@ -84,6 +94,7 @@ export function enclose(t: Term): Interval | null {
   if (t.t === 'num') return { lo: { p: t.p, q: t.q }, hi: { p: t.p, q: t.q } };
   if (t.t !== 'op') return null;
   if (t.op === 'pi') return PI;
+  if (t.op === 'euler') return E;
   const args = t.args.map(enclose);
   if (args.some((a) => a === null)) return null;
   const [a, b] = args as Interval[];

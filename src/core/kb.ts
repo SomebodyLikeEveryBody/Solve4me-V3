@@ -13,6 +13,10 @@ export interface Proof {
   children: Proof[];
   /** For a hypothesis: the statement number (or script line) that stated it. */
   at?: number;
+  /** For a theorem step: the theorem's statement, shown as the reason ("x ∈ A ∖ B ⇒ x ∉ B"). */
+  rule?: string;
+  /** Text shown instead of the proposition, e.g. "d = 3.142" rather than "d = 1571/500". */
+  text?: string;
 }
 
 /**
@@ -41,6 +45,10 @@ export interface Theorem {
   forward: boolean;
   /** Added by the user, not proved: flagged in every proof that uses it. */
   admitted: boolean;
+  /** Name in words, shown in proofs: "Set difference, right side". */
+  title: string;
+  /** As written, without the quantifiers: "x ∈ A ∖ B ⇒ x ∉ B". */
+  statement: string;
 }
 
 export interface SymbolInfo {

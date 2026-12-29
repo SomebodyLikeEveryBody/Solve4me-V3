@@ -25,6 +25,11 @@ const PATCHES = [
     from: 'var wasmBinaryFile = new URL("./giac.wasm", import.meta.url).href;',
     to: 'var wasmBinaryFile = "giac.wasm";',
   },
+  {
+    why: 'keep the print callbacks the host passes: Giac writes internal warnings (e.g. "pi: reserved word") that are not results',
+    from: 'Module["print"] = (...args) => console.log(...args);\nModule["printErr"] = (...args) => console.error(...args);',
+    to: 'Module["print"] ??= (...args) => console.log(...args);\nModule["printErr"] ??= (...args) => console.error(...args);',
+  },
 ];
 
 export async function prepareGiac() {

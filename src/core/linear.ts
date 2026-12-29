@@ -31,7 +31,8 @@
  * valid whatever the objects are, or a rounding valid for integers.
  */
 import type { Fact, KB, Proof } from './kb';
-import { key, type Term } from './terms';
+import { key, op, type Term } from './terms';
+import { proveMembership } from './closure';
 
 // ------------------------------------------------------------------ rationals
 
@@ -79,7 +80,7 @@ const scale = (u: Form, a: Q): Form => combine(u, a, constant(ZERO), ZERO);
 /** Operations that make a set, a proposition or a tuple: never an arithmetic atom. */
 const NOT_ARITHMETIC = new Set([
   'finite', 'icc', 'ioo', 'ico', 'ioc', 'Pow', 'FA', 'Fun', 'setminus', 'union', 'inter', 'tuple',
-  'and', 'or', 'not', 'implies', 'in', 'eq', 'lt', 'le', 'gt', 'ge', 'subset',
+  'and', 'or', 'not', 'implies', 'in', 'eq', 'lt', 'le', 'gt', 'ge', 'subseteq', 'subsetneq',
 ]);
 
 function hasObject(t: Term): boolean {
@@ -400,10 +401,74 @@ function contradictionWithNe(input: Constraint[], ints: Ints, budget = { splits:
 
 // ------------------------------------------------------------------ deciding
 
-export interface LinearDecision { value: boolean; by: string; facts: Fact[] }
+export interface LinearDecision {
+  value: boolean;
+  by: string;
+  facts: Fact[];
+  /** A proof in several steps, when one step would hide the reasoning (an equality, an integer rounding). */
+  explain?: () => Proof | null;
+}
 
-const BY = 'linear arithmetic';
-const BY_INTEGERS = 'linear arithmetic on integers';
+const BY = 'Linear arithmetic';
+const BY_INTEGERS = 'Linear arithmetic, with integer rounding';
+
+/** Normal form of a constraint, to compare two of them: first coefficient ±1 (1 for = and ≠). */
+function normalKey(f: Form, rel: Rel): string {
+  const [, first] = f.c.entries().next().value as [string, Q];
+  const n = scale(f, inv(rel === 'eq' || rel === 'ne' ? first : abs(first)));
+  return [...n.c].map(([x, v]) => `${x}:${qKey(v)}`).sort().join(',') + `|${qKey(n.k)}|${rel}`;
+}
+
+/**
+ * How the goal follows from the facts, in words, when it is simple to say:
+ *   - the same relation, rearranged   (x - 1 ≠ 0 from x ≠ 1)
+ *   - a consequence of it             (x > 0 from x > 2)
+ *   - the sum of the premises         (x < y + 1 from x < z and z ≤ y + 1)
+ */
+function describe(goal: { f: Form; rel: Rel }, facts: Fact[]): string {
+  const cs = facts.map(constraintOfFact);
+  if (!goal.f.c.size || cs.some((c) => !c || !c.f.c.size)) return BY;
+  const known = cs as { f: Form; rel: Rel }[];
+  if (known.length === 1 && normalKey(known[0].f, known[0].rel) === normalKey(goal.f, goal.rel)) {
+    return `${BY}: the same relation, rearranged`;
+  }
+  // Linear arithmetic used this fact alone (and plain numbers): x > 2 gives x > 0, q < 0 gives q ≠ 0.
+  if (known.length === 1) return `${BY}: a consequence of it`;
+  // u ≤ v and u ≠ v give u < v.
+  if (goal.rel === 'lt' && known.length === 2) {
+    const target = normalKey(goal.f, 'le');
+    const rels = known.map((c) => (normalKey(c.f, c.rel === 'ne' ? 'le' : c.rel) === target || normalKey(scale(c.f, q(-1n)), 'le') === target) ? c.rel : '').sort().join(',');
+    if (rels === 'le,ne') return `${BY}: ≤ and ≠ give <`;
+  }
+  if ((goal.rel !== 'lt' && goal.rel !== 'le') || known.some((c) => c.rel === 'ne')) return BY;
+  // Sum S of the premises (each S_i ⋈ 0). The goal g ⋈ 0 follows if g = λ·S + δ with λ > 0
+  // (any λ ≠ 0 when all premises are equalities) and a constant δ of the right sign.
+  let sum = constant(q(0n));
+  for (const c of known) sum = combine(sum, ONE, c.f, ONE);
+  if (sum.c.size !== goal.f.c.size) return BY;
+  const [x, gx] = goal.f.c.entries().next().value as [string, Q];
+  const sx = sum.c.get(x);
+  if (!sx) return BY;
+  const lambda = mul(gx, inv(sx));
+  for (const [y, gy] of goal.f.c) {
+    const sy = sum.c.get(y);
+    if (!sy || qKey(mul(lambda, sy)) !== qKey(gy)) return BY;
+  }
+  const onlyEqualities = known.every((c) => c.rel === 'eq');
+  if (!onlyEqualities && lambda.p < 0n) return BY;
+  const delta = add(goal.f.k, neg(mul(lambda, sum.k)));
+  const strict = !onlyEqualities && known.some((c) => c.rel === 'lt');
+  // λ·S is < 0 (strict), ≤ 0, or = 0 (equalities): g = λ·S + δ.
+  const ok = onlyEqualities
+    ? (goal.rel === 'lt' ? delta.p < 0n : delta.p <= 0n)
+    : (goal.rel === 'lt' && !strict ? delta.p < 0n : delta.p <= 0n);
+  if (!ok) return BY;
+  if (known.length === 1) return `${BY}: a consequence of it`;
+  // The sum, then scaled to the goal's coefficients: 2x + y ≤ 3 and y ≥ 1 give 2x ≤ 2, so x ≤ 1.
+  const factor = abs(lambda);
+  const scaled = factor.p === 1n && factor.q === 1n ? '' : factor.p === 1n ? `, divided by ${factor.q}` : `, multiplied by ${factor.p}${factor.q === 1n ? '' : `/${factor.q}`}`;
+  return `${BY}: the sum of the premises${scaled}`;
+}
 
 /** Linear constraints of the facts, computed once per fact. */
 const factConstraint = new WeakMap<Fact, { f: Form; rel: Rel } | null>();
@@ -461,11 +526,22 @@ function implies(facts: Constraint[], f: Form, rel: Rel, ints: Ints): Cert | nul
   return contradictionWithNe([...facts, { ...n, from: none }], ints);
 }
 
+/** The non-linear sub-terms a relation treats as objects of their own: |x - 1|, x², √x… */
+export function opaqueTerms(p: Term): Term[] {
+  const goal = constraintOf(p);
+  if (!goal) return [];
+  return [...goal.f.c.keys()].map((k) => atomTerms.get(k)!).filter((t) => t && t.t === 'op');
+}
+
 /** Answers per state of the facts: the same goal is often asked many times during a proof search. */
 const cache = new WeakMap<Map<string, Fact>, Map<string, LinearDecision | null>>();
 
 /** Settles a linear relation from the known facts, or null. */
-export function decideLinear(kb: KB, p: Term, except?: Fact): LinearDecision | null {
+/**
+ * Settles a linear relation from the known facts, or null.
+ * `realsOnly`: without integer rounding (used to explain a rounding step).
+ */
+export function decideLinear(kb: KB, p: Term, except?: Fact, realsOnly = false): LinearDecision | null {
   const goal = constraintOf(p);
   if (!goal) return null;
   // The objects cancel out (x² + 1 > x²): a constant comparison, true or false by itself.
@@ -476,9 +552,16 @@ export function decideLinear(kb: KB, p: Term, except?: Fact): LinearDecision | n
   }
   let perState = cache.get(kb.facts);
   if (!perState) cache.set(kb.facts, (perState = new Map()));
-  const id = `${kb.facts.size}|${key(p)}|${except ? key(except.prop) : ''}`;
+  const id = `${kb.facts.size}|${key(p)}|${except ? key(except.prop) : ''}|${realsOnly}`;
   if (perState.has(id)) return perState.get(id)!;
 
+  // The goal is a known fact as such: nothing to compute.
+  const known = kb.facts.get(key(p));
+  if (known && known !== except) {
+    const r: LinearDecision = { value: true, by: BY, facts: [known] };
+    perState.set(id, r);
+    return r;
+  }
   const facts = relevant(kb, goal.f, except);
   const ints = integers(kb, [goal, ...facts], except);
   let result: LinearDecision | null = null;
@@ -486,22 +569,219 @@ export function decideLinear(kb: KB, p: Term, except?: Fact): LinearDecision | n
   if (facts.length || ints.size) {
     const order = [...kb.facts.values()];
     const sorted = (s: Set<Fact>) => [...s].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    const decided = (value: boolean, c: Cert): LinearDecision => ({ value, by: c.rounded ? BY_INTEGERS : BY, facts: sorted(c.from) });
-    const yes = implies(facts, goal.f, goal.rel, ints);
-    if (yes) result = decided(true, yes);
+    const decided = (value: boolean, c: Cert, g: { f: Form; rel: Rel }): LinearDecision =>
+      ({ value, by: c.rounded ? BY_INTEGERS : describe(g, sorted(c.from)), facts: sorted(c.from) });
+    // Integer rounding only when the reals are not enough: the proof then does not cite n ∈ ℤ for nothing.
+    const attempt = (g: { f: Form; rel: Rel }): Cert | null =>
+      implies(facts, g.f, g.rel, new Map()) ?? (ints.size && !realsOnly ? implies(facts, g.f, g.rel, ints) : null);
+    const yes = attempt(goal);
+    if (yes) result = decided(true, yes, goal);
     else {
       const n = negation(goal.f, goal.rel);
-      const no = implies(facts, n.f, n.rel, ints);
-      if (no) result = decided(false, no);
+      const no = attempt(n);
+      if (no) result = decided(false, no, n);
     }
+  }
+  if (result) {
+    const r = result;
+    // What is proved: p itself, or its negation for a False answer.
+    const proved = r.value ? p : negationTerm(p);
+    if (proved) r.explain = () => explainInSteps(kb, proved, r, except);
   }
   perState.set(id, result);
   return result;
 }
 
+/** ¬p as a relation: ¬(a < b) is b ≤ a, ¬(a = b) is a ≠ b. */
+function negationTerm(p: Term): Term | null {
+  if (p.t !== 'op') return null;
+  const [a, b] = p.args;
+  switch (p.op) {
+    case 'lt': return op('le', b, a);
+    case 'le': return op('lt', b, a);
+    case 'gt': return op('le', a, b);
+    case 'ge': return op('lt', a, b);
+    case 'eq': return op('not', op('eq', a, b));
+    case 'not': return a.t === 'op' && a.op === 'eq' ? a : null;
+  }
+  return null;
+}
+
+/**
+ * A linear decision written in several steps, as one would by hand:
+ *  - an equality from two inequalities: d = g from d ≤ g and g ≤ d (antisymmetry);
+ *  - an integer rounding as its own step: p ≥ 4 from p > 3 and p ∈ ℤ.
+ * Null when one step says it all (the caller then shows the facts used).
+ */
+function explainInSteps(kb: KB, p: Term, d: LinearDecision, except?: Fact): Proof | null {
+  if (p.t !== 'op') return null;
+  // A chain g ≤ c ≤ d: transitivity, with the premises in the order of the chain.
+  if (d.by !== BY_INTEGERS) {
+    const chain = transitivity(p, d.facts);
+    if (chain) return chain;
+  }
+  const generic = d.by === BY || d.by === BY_INTEGERS;
+  // An equality from two inequalities, unless it is just a computation on equalities.
+  if (p.op === 'eq' && generic && d.facts.some((f) => constraintOfFact(f)?.rel !== 'eq')) {
+    const [l, r] = p.args;
+    const halves = [op('le', l, r), op('le', r, l)];
+    const proofs: Proof[] = [];
+    for (const h of halves) {
+      const dh = decideLinear(kb, h, except);
+      if (!dh || !dh.value) return null;
+      proofs.push(linearProof(h, dh));
+    }
+    return { prop: p, kind: 'decider', label: 'Antisymmetry of ≤: a ≤ b ∧ b ≤ a ⇒ a = b', children: proofs };
+  }
+  if (d.by === BY_INTEGERS) return roundingStep(kb, p, except);
+  return null;
+}
+
+/**
+ * The goal a ⋈ z as a chain a ⋈ b ⋈ … ⋈ z of the facts, each used once:
+ * g ≤ c and c ≤ d give g ≤ d. A comparison of plain numbers may close either
+ * end: x > 2 gives x > 0 through 2 > 0. Null if the facts do not form a chain.
+ */
+function transitivity(p: Term, facts: Fact[]): Proof | null {
+  const goal = canonicalOf(p);
+  if (goal.t !== 'op' || !['lt', 'le', 'eq'].includes(goal.op) || !facts.length) return null;
+  const links = facts.map((f) => ({ f, rel: canonicalOf(f.prop) }));
+  if (links.some(({ rel }) => rel.t !== 'op' || !['lt', 'le', 'eq'].includes(rel.op))) return null;
+  // Equalities only for an equality goal, and an equality goal from equalities only.
+  if ((goal.op === 'eq') !== links.every(({ rel }) => (rel as { op: string }).op === 'eq')) return null;
+  const [start, end] = goal.args;
+  const value = (t: Term): number | null => (t.t === 'num' ? Number(t.p) / Number(t.q) : null);
+  const ordered: Proof[] = [];
+  const used = new Set<number>();
+  let strict = false;
+  let at = start;
+  /** A numeric step from `from` to `to`: 0 < 2, 1 ≤ 3… */
+  const numeric = (from: Term, to: Term): boolean => {
+    const a = value(from);
+    const b = value(to);
+    if (a === null || b === null || a > b || (a === b && key(from) !== key(to))) return false;
+    if (a === b) return true;
+    // Written like the goal: x > 0 is read from the right, so 2 > 0 rather than 0 < 2.
+    const rel = goal.args[0].t === 'num' ? op('gt', to, from) : op('lt', from, to);
+    ordered.push({ prop: rel, kind: 'decider', label: 'Exact computation', children: [] });
+    strict = true;
+    return goal.op !== 'eq';
+  };
+  for (let guard = 0; key(at) !== key(end) && guard <= links.length + 1; guard++) {
+    // The next link starting where we are (an equality can be read both ways).
+    let found = -1;
+    let next: Term = at;
+    links.forEach(({ rel }, i) => {
+      if (found >= 0 || used.has(i)) return;
+      const r = rel as Extract<Term, { t: 'op' }>;
+      if (key(r.args[0]) === key(at)) [found, next] = [i, r.args[1]];
+      else if (r.op === 'eq' && key(r.args[1]) === key(at)) [found, next] = [i, r.args[0]];
+    });
+    if (found < 0) {
+      // A numeric link, at the start (0 < 2 ≤ x) or towards the end (x ≤ 2 < 3).
+      const firstNumeric = links.find(({ rel }, i) => !used.has(i) && value((rel as { args: Term[] }).args[0]) !== null);
+      if (!ordered.length && firstNumeric && numeric(at, (firstNumeric.rel as { args: Term[] }).args[0])) {
+        at = (firstNumeric.rel as { args: Term[] }).args[0];
+        continue;
+      }
+      if (used.size === links.length && numeric(at, end)) {
+        at = end;
+        break;
+      }
+      return null;
+    }
+    used.add(found);
+    if ((links[found].rel as { op: string }).op === 'lt') strict = true;
+    ordered.push(links[found].f.proof);
+    at = next;
+  }
+  if (key(at) !== key(end) || used.size !== links.length || ordered.length < 2) return null;
+  if (goal.op === 'lt' && !strict) return null;
+  // Read from the right (x > 2 > 0) when the goal is: then the links come in that order.
+  if (goal.args[0].t === 'num') ordered.reverse();
+  const kinds = new Set(links.map(({ rel }) => (rel as { op: string }).op));
+  if (strict) kinds.add('lt'); // a numeric link is strict
+  const statement = goal.op === 'eq'
+    ? 'Transitivity of =: a = b ∧ b = c ⇒ a = c'
+    : !kinds.has('lt')
+      ? 'Transitivity of ≤: a ≤ b ∧ b ≤ c ⇒ a ≤ c'
+      : kinds.size === 1
+        ? 'Transitivity of <: a < b ∧ b < c ⇒ a < c'
+        : 'Transitivity of order: a < b ∧ b ≤ c ⇒ a < c';
+  if (goal.op !== 'le' || !strict) return { prop: p, kind: 'decider', label: statement, children: ordered };
+  // A strict chain for a ≤ goal: first a < c, then a ≤ c.
+  const strictGoal = goal.args[0].t === 'num' ? op('gt', end, start) : op('lt', start, end);
+  const chain: Proof = { prop: strictGoal, kind: 'decider', label: statement, children: ordered };
+  return { prop: p, kind: 'decider', label: 'Strict implies weak: a < b ⇒ a ≤ b', children: [chain] };
+}
+
+/**
+ * p ≥ 4 for an integer p, from p > 3: "Integer rounding: n ∈ ℤ ∧ n > 3 ⇒ n ≥ 4".
+ * The weaker, strict relation must follow from the facts without rounding.
+ */
+function roundingStep(kb: KB, p: Term, except?: Fact): Proof | null {
+  const c = constraintOf(p);
+  if (!c || (c.rel !== 'lt' && c.rel !== 'le') || !c.f.c.size) return null;
+  // Σ aᵢ·xᵢ + k ⋈ 0 with coprime integer aᵢ, the first one positive.
+  let den = 1n;
+  for (const v of c.f.c.values()) den = lcm(den, v.q);
+  let g = 0n;
+  for (const v of c.f.c.values()) g = gcd(g, v.p * (den / v.q));
+  const [, first] = c.f.c.entries().next().value as [string, Q];
+  const upper = first.p > 0n; // F ≤ K when the first coefficient is positive, F ≥ K otherwise
+  const f = scale(c.f, q(upper ? den : -den, g));
+  // F ⋈ -k, as an integer bound K.
+  const bound = neg(f.k);
+  const K = c.rel === 'lt'
+    ? (upper ? ceilQ(bound) - 1n : floorQ(bound) + 1n)
+    : (upper ? floorQ(bound) : ceilQ(bound));
+  const F = formTerm(f);
+  if (!F) return null;
+  const int = proveMembership(kb, op('in', F, { t: 'set', name: 'Z' })) ?? kb.facts.get(key(op('in', F, { t: 'set', name: 'Z' })))?.proof;
+  if (!int) return null;
+  const n = (x: bigint): Term => ({ t: 'num', p: x, q: 1n });
+  // The strict relation one unit away: F < K + 1 gives F ≤ K, F > K - 1 gives F ≥ K.
+  const relaxed = upper ? op('lt', F, n(K + 1n)) : op('gt', F, n(K - 1n));
+  const dr = decideLinear(kb, relaxed, except, true);
+  if (!dr || !dr.value) return null;
+  const rule = upper
+    ? `Integer rounding: n ∈ ℤ ∧ n < ${K + 1n} ⇒ n ≤ ${K}`
+    : `Integer rounding: n ∈ ℤ ∧ n > ${K - 1n} ⇒ n ≥ ${K}`;
+  const shown = upper ? op('le', F, n(K)) : op('ge', F, n(K));
+  const step: Proof = { prop: shown, kind: 'decider', label: rule, children: [int, linearProof(relaxed, dr)] };
+  if (key(canonicalOf(shown)) === key(canonicalOf(p))) return { ...step, prop: p };
+  // The question is a multiple of the rounded relation (2·n ≥ 6 from n ≥ 3): one more step.
+  return { prop: p, kind: 'decider', label: `${BY}: a consequence of it`, children: [step] };
+}
+
+/** The same relation in a canonical form, to compare two writings (p ≥ 4 and 4 ≤ p). */
+function canonicalOf(t: Term): Term {
+  if (t.t === 'op' && t.op === 'gt') return op('lt', t.args[1], t.args[0]);
+  if (t.t === 'op' && t.op === 'ge') return op('le', t.args[1], t.args[0]);
+  return t;
+}
+
+/** Σ aᵢ·xᵢ as a term (the constant is left out): 2·n + m. */
+function formTerm(f: Form): Term | null {
+  let t: Term | null = null;
+  for (const [x, cx] of f.c) {
+    const a = atomTerms.get(x);
+    if (!a) return null;
+    const one = cx.p === 1n && cx.q === 1n;
+    const minusOne = cx.p === -1n && cx.q === 1n;
+    const coef: Term = { t: 'num', p: cx.p < 0n ? -cx.p : cx.p, q: cx.q };
+    const part: Term = one || minusOne ? a : op('mul', coef, a);
+    if (!t) t = cx.p < 0n ? op('neg', part) : part;
+    else t = op(cx.p < 0n ? 'sub' : 'add', t, part);
+  }
+  return t;
+}
+
 /** Proof node for a linear decision: the facts it relied on are its premises. */
 export function linearProof(prop: Term, d: LinearDecision): Proof {
   // The goal is literally a known fact (y ≠ 1 from y ≠ 1): show that fact's proof, without a redundant step.
-  if (d.value && d.facts.length === 1 && key(d.facts[0].prop) === key(prop)) return d.facts[0].proof;
+  if (d.value && d.facts.length === 1 && key(canonicalOf(d.facts[0].prop)) === key(canonicalOf(prop))) return d.facts[0].proof;
+  const steps = d.explain?.();
+  if (steps) return { ...steps, prop: d.value ? prop : steps.prop };
   return { prop, kind: 'decider', label: d.by, children: d.facts.map((f) => f.proof) };
 }

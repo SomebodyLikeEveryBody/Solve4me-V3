@@ -3,7 +3,8 @@
  * expressions, and factorisation over an explicit field. How Giac is loaded
  * is environment-specific (see giac-runtime.ts).
  */
-import { show, type Term } from '../core/terms';
+import { fold, show, type Term } from '../core/terms';
+import { parseStatement } from '../syntax/parse';
 import { giac, type GiacEval } from './giac-runtime';
 
 type Eval = GiacEval;
@@ -25,6 +26,8 @@ export function toGiac(t: Term): string {
         case 'neg': return `(-${a[0]})`;
         case 'pow': return `(${a[0]}^${a[1]})`;
         case 'pi': return 'pi';
+        case 'euler': return 'exp(1)';
+        case 'imag': return 'i';
       }
       if (t.op.startsWith('fn:')) return `${t.op.slice(3)}(${a[0]})`;
     }
@@ -37,7 +40,14 @@ export function fromGiac(s: string): string {
   return s
     // This Giac build appends a decimal value to irrational results ("sqrt(2)=1.414…").
     // S4M stays exact: the decimal is only given on request, with approx().
-    .replace(/=[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/, '')
+    // For a complex result it is "a+b*i" ("…=-0.5-0.866025403784*i"): removed as well.
+    .replace(/=[-+]?\d+(\.\d+)?(e[-+]?\d+)?([-+]\d+(\.\d+)?(e[-+]?\d+)?\*i)?$/, '')
+    .replace(/=[-+]?\d+(\.\d+)?(e[-+]?\d+)?\*i$/, '')
+    // Giac's imaginary unit i is written ⅈ: a user's own i is s4m_i, never touched here.
+    .replace(/\bi\b/g, 'ⅈ')
+    // Giac's e (exp(1)) is written ⅇ: a user's own e is s4m_e, never touched here.
+    .replace(/\bexp\(1\)/g, 'ⅇ')
+    .replace(/\be\b(?![+-]?\d)/g, 'ⅇ')
     .replace(/s4m_/g, '')
     .replace(/abs\(([^()]+)\)/g, '|$1|')
     // √2 for a single token, √(π-3) otherwise: "√pi-3" would read as (√π) - 3.
@@ -105,6 +115,62 @@ export async function approximateExact(expr: Term, digits: number): Promise<{ va
   return { value: { t: 'num', p: (k as { p: bigint }).p * unit, q: 1n }, places: 0 };
 }
 
+/**
+ * The real part and the coefficient of the imaginary part of a closed
+ * expression, computed exactly by Giac; null if the imaginary part is 0.
+ */
+async function complexParts(expr: Term): Promise<{ re: Term; im: Term } | null> {
+  const ev = await giac();
+  const g = toGiac(expr);
+  if (fromGiac(ev(`simplify(im(${g}))`)) === '0') return null;
+  const re = termFromGiac(ev(`simplify(re(${g}))`));
+  const im = termFromGiac(ev(`simplify(im(${g}))`));
+  if (!re || !im) throw new Error(`Giac could not separate the real and imaginary parts of ${show(expr)}`);
+  return { re, im };
+}
+
+/** a + b·ⅈ from two decimal numbers, as written on paper: 1.414 - 3.142ⅈ, 2ⅈ, -ⅈ. */
+function algebraicForm(re: Term, im: Term): Term {
+  const isNum = (t: Term): t is Extract<Term, { t: 'num' }> => t.t === 'num';
+  if (!isNum(im)) throw new Error('algebraicForm: a number is expected');
+  if (im.p === 0n) return re; // round(√2 - ⅈ/3, 0) = 1
+  const imag: Term = { t: 'op', op: 'imag', args: [] };
+  const times = (b: Extract<Term, { t: 'num' }>): Term =>
+    b.p === b.q ? imag : b.p === -b.q ? { t: 'op', op: 'neg', args: [imag] } : { t: 'op', op: 'mul', args: [b, imag] };
+  if (isNum(re) && re.p === 0n) return times(im); // 3ⅈ, -0.1428571429ⅈ, -ⅈ
+  const negative = im.p < 0n;
+  return { t: 'op', op: negative ? 'sub' : 'add', args: [re, times(negative ? { ...im, p: -im.p } : im)] };
+}
+
+/**
+ * Decimal value of a closed expression with `digits` significant digits. A
+ * complex number a + b·ⅈ has a and b approximated separately, each with
+ * `digits` significant digits (a part equal to 0 is left out). The numbers
+ * keep their number of decimals, for display.
+ */
+export async function approximateNumber(expr: Term, digits: number): Promise<Term> {
+  const decimal = async (e: Term): Promise<Term> => {
+    const { value, places } = await approximateExact(e, digits);
+    return value.t === 'num' ? { ...value, decimals: places } : value;
+  };
+  const parts = await complexParts(expr);
+  if (!parts) return decimal(expr);
+  return algebraicForm(await decimal(parts.re), await decimal(parts.im));
+}
+
+/**
+ * Rounding of a closed expression at the `places`-th decimal; a complex number
+ * is rounded part by part (round only: floor and ceil need a real number).
+ * The numbers keep their number of decimals, for display.
+ */
+export async function roundNumber(expr: Term, kind: Rounding, places: number): Promise<Term> {
+  const parts = await complexParts(expr);
+  if (!parts) return roundExact(expr, kind, places);
+  if (kind !== 'round') throw new Error(`${kind} needs a real number (${show(expr)} is not)`);
+  const decimal = async (e: Term): Promise<Term> => ({ ...(await roundExact(e, 'round', places)), decimals: places } as Term);
+  return algebraicForm(await decimal(parts.re), await decimal(parts.im));
+}
+
 /** e such that the positive decimal s is m·10^e with 1 ≤ m < 10: "314.1" → 2, "0.0031" → -3, "1.2e-25" → -25. */
 function decimalExponent(s: string): number | null {
   const m = /^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/.exec(s.trim());
@@ -134,7 +200,7 @@ export type Rounding = 'round' | 'floor' | 'ceil';
 export async function roundExact(expr: Term, kind: Rounding, places: number): Promise<Term> {
   const ev = await giac();
   const g = toGiac(expr);
-  if (fromGiac(ev(`simplify(im(${g}))`)) !== '0') throw new Error(`${kind}: a real number is expected`);
+  if (fromGiac(ev(`simplify(im(${g}))`)) !== '0') throw new Error(`${kind} needs a real number (${show(expr)} is not)`);
   const scaled = `(${g})*10^${places}`;
   const denominator = 10n ** BigInt(places);
 
@@ -197,8 +263,16 @@ export async function complexSquareRoots(value: Term): Promise<string> {
 /** Factorisation over ℚ, ℝ or ℂ — the field is always explicit. */
 export async function factorOver(expr: Term, field: 'Q' | 'R' | 'C'): Promise<string> {
   const vars = [...variablesOf(expr)];
-  if (vars.length !== 1) throw new Error('factor: a polynomial in a single variable is expected');
+  if (!vars.length) throw new Error('factor: a polynomial is expected');
   const ev = await giac();
+  // Several variables: over ℚ, Giac factors directly (x² - y² = (x - y)·(x + y)).
+  // Over ℝ and ℂ, factoring needs the roots in one variable: not done for several.
+  if (vars.length > 1) {
+    if (field !== 'Q') throw new Error('factor: over ℝ or ℂ, a polynomial in a single variable is expected');
+    const r = ev(`factor(${toGiac(expr)})`);
+    if (/error|Error|undef/.test(r)) throw new Error(`Giac: ${r}`);
+    return fromGiac(r);
+  }
   const x = `s4m_${vars[0]}`;
   const p = toGiac(expr);
   const giacError = (r: string) => /error|Error|undef/.test(r);
@@ -262,3 +336,67 @@ function splitTopLevel(s: string): string[] {
   return out;
 }
 
+
+// ------------------------------------------------------------------ solving
+
+/** A Giac result as an S4M term ("(-1-sqrt(17))/2" → (-1 - √17)/2), or null if it is not one. */
+export function termFromGiac(s: string): Term | null {
+  try {
+    const st = parseStatement(fromGiac(s));
+    return st.kind === 'eval' ? fold(st.expr) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A decimal approximation or an implicit root (rootof): not an exact value. */
+const INEXACT = /\d\.\d|\d[eE][-+]?\d|rootof|undef|error|Error/;
+
+/**
+ * A polynomial in x, expanded: its degree and coefficients (highest degree first).
+ * Coefficients may contain other objects (a parametric equation). Null if Giac fails.
+ */
+export async function polynomialIn(expr: Term, x: string): Promise<{ expanded: Term; degree: number; coefficients: Term[] } | null> {
+  const ev = await giac();
+  const g = `expand(${toGiac(expr)})`;
+  const expanded = termFromGiac(ev(g));
+  const degree = Number(ev(`degree(${g},s4m_${x})`));
+  const list = ev(`coeffs(${g},s4m_${x})`);
+  if (!expanded || !Number.isInteger(degree) || INEXACT.test(list)) return null;
+  const coefficients = splitTopLevel(list.replace(/^(poly1)?\[|\]$/g, '')).map(termFromGiac);
+  if (coefficients.some((c) => c === null)) return null;
+  return { expanded, degree, coefficients: coefficients as Term[] };
+}
+
+/**
+ * The complex roots of a polynomial in x, exactly, each one once; null when
+ * Giac cannot give them all exactly (degree 5 and more, in general).
+ */
+export async function exactRoots(expr: Term, x: string): Promise<Term[] | null> {
+  const ev = await giac();
+  const r = ev(`csolve(expand(${toGiac(expr)})=0,s4m_${x})`);
+  if (INEXACT.test(r)) return null;
+  const items = splitTopLevel(r.replace(/^(list)?\[|\]$/g, '')).filter((s) => s.trim());
+  const roots = items.map((s) => termFromGiac(ev(`simplify(${s})`)));
+  return roots.some((t) => t === null) ? null : (roots as Term[]);
+}
+
+/** Whether Giac shows that the imaginary part of a closed expression is 0. */
+export async function isRealValue(t: Term): Promise<boolean> {
+  const ev = await giac();
+  return fromGiac(ev(`simplify(im(${toGiac(t)}))`)) === '0';
+}
+
+/** Giac's factored form over ℚ, as a term (for the justification of a solution). */
+export async function factoredOverQ(expr: Term): Promise<Term | null> {
+  const ev = await giac();
+  return termFromGiac(ev(`factor(expand(${toGiac(expr)}))`));
+}
+
+/** The expanded form of a polynomial, as a term (sum of monomials); null if Giac fails. */
+export async function expandPolynomial(expr: Term): Promise<Term | null> {
+  const ev = await giac();
+  const r = ev(`expand(${toGiac(expr)})`);
+  if (/error|Error|undef/.test(r)) return null;
+  return termFromGiac(r);
+}

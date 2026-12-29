@@ -1,5 +1,9 @@
 /** Notebook shown on first start and by the "Example" button. */
 export const EXAMPLE_NOTEBOOK: string[] = [
+  `# Solving: the solutions among the values the unknown can take
+Let s ∈ ℝ
+solve s^2 + s - 3 = 1
+solve s^2 > 1`,
   `# 1. Chaining and justification
 Let E ∈ 𝒫(ℝ)
 Let x ∈ E

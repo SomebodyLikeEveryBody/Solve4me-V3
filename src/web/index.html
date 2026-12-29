@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solve4Me notebook</title>
+<link rel="icon" type="image/svg+xml" href="__S4M_ICON__">
 <style>/*__S4M_CSS__*/</style>
 </head>
 <body>
 <header>
   <div class="bar">
-    <div class="brand">Solve4Me<span>notebook · runs locally</span></div>
+    <div class="brand"><img src="__S4M_LOGO__" alt="Solve4Me"><span>notebook · runs locally</span></div>
     <button data-act="new-cell" title="Insert a cell below the selected one (B; A inserts above)">New cell</button>
     <button class="primary" data-act="run-all" title="Restart the kernel and run every cell">Run all</button>
     <button data-act="restart" title="Forget every declaration and hypothesis">Restart kernel</button>
@@ -28,18 +29,22 @@
   <table>
     <tr><td>Run a cell</td><td><code>Ctrl+Enter</code> (stay where you are) · <code>Shift+Enter</code> (go to the next cell) · <code>Alt+Enter</code> (insert a cell below and type in it). Same keys whether you are typing or the cell is selected</td></tr>
     <tr><td>Statement numbers</td><td>The grey number in front of a result; messages refer to it (<code>from statement 3</code>)</td></tr>
-    <tr><td>Select a cell</td><td>Click beside its text, or <code>Escape</code> while typing. Then <code>↑</code> / <code>↓</code> select the cell above / below, <code>Delete</code> removes it, <code>Enter</code> goes back to typing, <code>A</code> / <code>B</code> insert a cell above / below, <code>Ctrl+↑</code> / <code>Ctrl+↓</code> move it</td></tr>
+    <tr><td>Select a cell</td><td>Click beside its text, or <code>Escape</code> while typing. Then <code>↑</code> / <code>↓</code> select the cell above / below, <code>Delete</code> removes it, <code>Enter</code> goes back to typing, <code>A</code> / <code>B</code> insert a cell above / below, <code>Ctrl+↑</code> / <code>Ctrl+↓</code> move it, <code>Ctrl+C</code> copies the whole cell</td></tr>
+    <tr><td>Copy</td><td><code>⧉</code> on a result (on hover): that statement and its result · <code>⧉</code> in the cell toolbar: the whole cell, with statement numbers · or select any part of a result and <code>Ctrl+C</code></td></tr>
     <tr><td>Move a cell</td><td>Drag it by its left margin (<code>[1]:</code>), or <code>Ctrl+↑</code> / <code>Ctrl+↓</code> when it is selected</td></tr>
-    <tr><td>Declare</td><td><code>Let x ∈ ℝ such that x &gt; 0</code> · <code>Let G : Set</code> · <code>Let a := 3</code></td></tr>
+    <tr><td>Declare</td><td><code>Let x ∈ ℝ such that x &gt; 0</code> · <code>Let E ⊆ ℝ</code> · <code>Let G : Set</code> · <code>Let a := 3</code></td></tr>
     <tr><td>Hypothesis</td><td><code>Assume f is continuous</code></td></tr>
     <tr><td>Ask</td><td><code>x ∈ ℝ ?</code> · <code>why x ∈ ℝ</code></td></tr>
+    <tr><td>Number sets</td><td><code>ℝ₊</code> <code>ℝ*</code> <code>ℝ₊*</code> (ASCII <code>RR+</code> <code>RR*</code> <code>RR+*</code>), likewise for ℕ ℤ ℚ, and <code>ℂ*</code> · intervals <code>[0, +oo[</code> <code>]-oo, 3]</code></td></tr>
     <tr><td>Sets</td><td><code>ℝ ∖ {1}</code> (also <code>RR - {1}</code> or <code>RR \ {1}</code>) · <code>A ∪ B</code> (<code>union</code>) · <code>A ∩ B</code> (<code>inter</code>)</td></tr>
     <tr><td>Numbers</td><td>Integers, decimals with a point (<code>2.5</code>), fractions (<code>5/2</code>): all exact, so <code>0.1 + 0.2 = 0.3</code> is true</td></tr>
-    <tr><td>Evaluate</td><td><code>2*a</code> (exact) · functions <code>sqrt √ exp ln sin cos tan abs</code>, constant <code>π</code></td></tr>
-    <tr><td>Approximate</td><td><code>approx(e)</code>, <code>approx(e, n)</code>: decimal value with n significant digits (10 by default)</td></tr>
+    <tr><td>Solve</td><td><code>solve x^2 = 4</code> · <code>solve x^2 > 1</code> · <code>solve x + y = 3 for x</code> · <code>Let S := solve(x^2 = 4)</code> (the unknown must be declared)</td></tr>
+    <tr><td>Solve approximately</td><td><code>nsolve x^5 - x + 1 = 0</code> · <code>nsolve x^5 - x + 1 = 0, 4</code> (significant digits) · <code>nsolve(…)</code> as a value: certified decimals</td></tr>
+    <tr><td>Evaluate</td><td><code>2*a</code> (exact) · functions <code>sqrt √ exp ln sin cos tan abs</code>, absolute value <code>|x|</code>, constants <code>π</code>, <code>ⅇ</code> (Euler's number), <code>ⅈ</code>, with a coefficient as on paper: <code>2π</code>, <code>3ⅇ</code>, <code>√3ⅈ</code></td></tr>
+    <tr><td>Approximate</td><td><code>approx(e)</code>, <code>approx(e, n)</code>: decimal value with n significant digits (10 by default); for a complex number, real part and coefficient of ⅈ separately: <code>approx(√2 + πⅈ, 3)</code> → 1.41 + 3.14ⅈ</td></tr>
     <tr><td>Round</td><td><code>round(e, n)</code> · <code>floor(e, n)</code> · <code>ceil(e, n)</code>: exact, at the n-th decimal place (0 by default); <code>round</code> rounds half away from zero</td></tr>
     <tr><td>Compute</td><td><code>factor(t^4 - 4) over ℚ</code> (also ℝ, ℂ)</td></tr>
-    <tr><td>ASCII</td><td><code>in notin subset &lt;= &gt;= != and or not =&gt; forall -&gt; st</code> · <code>NN ZZ QQ RR CC</code> · <code>Pow(E) App(A -&gt; B)</code></td></tr>
+    <tr><td>ASCII</td><td><code>in notin subseteq subsetneq <code>in notin subset &lt;=lt;= &gt;= != and or not =&gt; forall -&gt; st</code> · <code>NN ZZ QQ RR CC</code> · <code>Pow(E) App(A -&gt; B)</code></td></tr>
     <tr><td>State</td><td>The kernel keeps everything between cells. <em>Run all</em> restarts it and runs from the top.</td></tr>
   </table>
 </section>

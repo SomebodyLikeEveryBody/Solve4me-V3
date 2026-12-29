@@ -6,9 +6,11 @@ export type Statement =
   | { kind: 'empty' }
   | { kind: 'let-def'; name: string; value: Term }
   | { kind: 'let-sort'; name: string; sort: string }
-  | { kind: 'let-in'; names: string[]; set: Term; cond: Term | null }
+  | { kind: 'let-in'; names: string[]; rel: 'in' | 'subseteq' | 'subsetneq'; set: Term; cond: Term | null }
   | { kind: 'assume'; prop: Term }
-  | { kind: 'theorem'; name: string; forward: boolean; vars: string[]; body: Term }
+  | { kind: 'solve'; prop: Term; unknown: string | null }
+  | { kind: 'nsolve'; prop: Term; unknown: string | null; digits: Term | null }
+  | { kind: 'theorem'; name: string; title: string | null; forward: boolean; vars: string[]; body: Term }
   | { kind: 'unset'; name: string }
   | { kind: 'why'; prop: Term }
   | { kind: 'factor'; expr: Term; field: 'Q' | 'R' | 'C' | 'N' | 'Z' }
@@ -22,7 +24,8 @@ function foldAll(st: Statement): Statement {
   switch (st.kind) {
     case 'let-def': return { ...st, value: fold(st.value) };
     case 'let-in': return { ...st, set: fold(st.set), cond: f(st.cond) };
-    case 'assume': case 'why': case 'query': return { ...st, prop: fold(st.prop) };
+    case 'assume': case 'why': case 'query': case 'solve': return { ...st, prop: fold(st.prop) };
+    case 'nsolve': return { ...st, prop: fold(st.prop), digits: st.digits ? fold(st.digits) : null };
     case 'theorem': return { ...st, body: fold(st.body) };
     case 'factor': case 'eval': return { ...st, expr: fold(st.expr) };
     default: return st;
@@ -35,6 +38,8 @@ export function parseStatement(line: string): Statement {
   } catch (e) {
     if (e instanceof PeggySyntaxError) {
       const col = (e as { location: { start: { column: number } } }).location.start.column;
+      // A message written by the grammar itself (error(…)): more precise than the generic one.
+      if (!(e as { expected?: unknown }).expected) throw new S4MSyntaxError(`${(e as Error).message} (column ${col})`);
       throw new S4MSyntaxError(`Unrecognized syntax (column ${col}): "${line.slice(col - 1, col + 20)}"`);
     }
     throw e;

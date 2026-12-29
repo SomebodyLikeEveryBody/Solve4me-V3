@@ -1,33 +1,41 @@
 # Prototype theorem base, written in S4M syntax.
 # "(forward)": cheap rule, applied as soon as a fact arrives.
 
+# Each theorem has an identifier, a name in words and a statement:
+#   Theorem id "Name in words" (forward): ∀ variables, statement
+# Proofs cite it as "Name in words: statement", the statement exactly as written
+# here: write it as a reader would expect (n ≥ 0 rather than 0 ≤ n).
+#
 # ----- Sets
-Theorem powerset_member (forward): ∀ E, S, E ∈ 𝒫(S) ⇒ E ⊂ S
-Theorem member_subset (forward): ∀ x, E, S, x ∈ E ∧ E ⊂ S ⇒ x ∈ S
-Theorem subset_trans (forward): ∀ A, B, C, A ⊂ B ∧ B ⊂ C ⇒ A ⊂ C
+Theorem powerset_member "Elements of a power set" (forward): ∀ E, S, E ∈ 𝒫(S) ⇒ E ⊆ S
+Theorem member_subset "Elements of a subset" (forward): ∀ x, E, S, x ∈ E ∧ E ⊆ S ⇒ x ∈ S
+Theorem subset_trans "Transitivity of inclusion" (forward): ∀ A, B, C, A ⊆ B ∧ B ⊆ C ⇒ A ⊆ C
 
 # ----- Maps
-Theorem image_in_codomain (forward): ∀ f, A, B, f ∈ 𝓕_A(A → B) ⇒ f(A) ⊂ B
-Theorem bounded_image: ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f(A) is bounded ⇒ f is bounded
+Theorem image_in_codomain "Image of a map" (forward): ∀ f, A, B, f ∈ 𝓕_A(A → B) ⇒ f(A) ⊆ B
+Theorem bounded_image "Bounded image": ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f(A) is bounded ⇒ f is bounded
 
 # ----- Topology of ℝ
-Theorem compact_segment: ∀ a, b, a ∈ ℝ ∧ b ∈ ℝ ∧ a ≤ b ⇒ [a, b] is compact
-Theorem continuous_image_compact: ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f is continuous ∧ A is compact ⇒ f(A) is compact
-Theorem compact_bounded: ∀ S, S ⊂ ℝ ∧ S is compact ⇒ S is bounded
+Theorem compact_segment "Compactness of a closed segment": ∀ a, b, a ∈ ℝ ∧ b ∈ ℝ ∧ a ≤ b ⇒ [a, b] is compact
+Theorem continuous_image_compact "Image of a compact set by a continuous map": ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f is continuous ∧ A is compact ⇒ f(A) is compact
+Theorem compact_bounded "Compact sets are bounded": ∀ S, S ⊆ ℝ ∧ S is compact ⇒ S is bounded
 
 # ----- Order of ℝ
 # Transitivity, x < y ⇒ x ≤ y, x < y ⇒ x ≠ y… are not theorems: linear arithmetic
 # decides them (src/core/linear.ts). Only facts it cannot compute are stated here,
 # as forward rules so that it can use them.
-Theorem nat_nonneg (forward): ∀ n, n ∈ ℕ ⇒ 0 ≤ n
-Theorem sq_nonneg (forward): ∀ a, a ∈ ℝ ⇒ 0 ≤ a^2
+Theorem nat_nonneg "Natural numbers are non-negative" (forward): ∀ n, n ∈ ℕ ⇒ n ≥ 0
+Theorem sq_nonneg "Squares are non-negative" (forward): ∀ a, a ∈ ℝ ⇒ a^2 ≥ 0
 
 # ----- Set operations
-Theorem setminus_left (forward): ∀ x, A, B, x ∈ A ∖ B ⇒ x ∈ A
-Theorem setminus_right (forward): ∀ x, A, B, x ∈ A ∖ B ⇒ ¬(x ∈ B)
-Theorem setminus_intro: ∀ x, A, B, x ∈ A ∧ ¬(x ∈ B) ⇒ x ∈ A ∖ B
-Theorem inter_left (forward): ∀ x, A, B, x ∈ A ∩ B ⇒ x ∈ A
-Theorem inter_right (forward): ∀ x, A, B, x ∈ A ∩ B ⇒ x ∈ B
-Theorem inter_intro: ∀ x, A, B, x ∈ A ∧ x ∈ B ⇒ x ∈ A ∩ B
-Theorem union_left: ∀ x, A, B, x ∈ A ⇒ x ∈ A ∪ B
-Theorem union_right: ∀ x, A, B, x ∈ B ⇒ x ∈ A ∪ B
+Theorem setminus_left "Set difference, left side" (forward): ∀ x, A, B, x ∈ A ∖ B ⇒ x ∈ A
+Theorem setminus_right "Set difference, right side" (forward): ∀ x, A, B, x ∈ A ∖ B ⇒ x ∉ B
+Theorem setminus_intro "Membership in a set difference": ∀ x, A, B, x ∈ A ∧ x ∉ B ⇒ x ∈ A ∖ B
+Theorem inter_left "Intersection, left side" (forward): ∀ x, A, B, x ∈ A ∩ B ⇒ x ∈ A
+Theorem inter_right "Intersection, right side" (forward): ∀ x, A, B, x ∈ A ∩ B ⇒ x ∈ B
+Theorem inter_intro "Membership in an intersection": ∀ x, A, B, x ∈ A ∧ x ∈ B ⇒ x ∈ A ∩ B
+Theorem union_left "Union, left side": ∀ x, A, B, x ∈ A ⇒ x ∈ A ∪ B
+Theorem union_right "Union, right side": ∀ x, A, B, x ∈ B ⇒ x ∈ A ∪ B
+Theorem strict_subset_trans_left "Transitivity of inclusion, strict on the left": ∀ A, B, C, A ⊊ B ∧ B ⊆ C ⇒ A ⊊ C
+Theorem strict_subset_trans_right "Transitivity of inclusion, strict on the right": ∀ A, B, C, A ⊆ B ∧ B ⊊ C ⇒ A ⊊ C
+Theorem setminus_subset "A set difference is a part of the set": ∀ A, B, A ∖ B ⊆ A

@@ -9,7 +9,8 @@
  *   edit mode     the caret is in a cell's text (click the text, or Enter)
  *   command mode  the cell itself is selected (click beside the text, or
  *                 Escape): ↑/↓ select the cell above/below, Delete removes it,
- *                 A/B insert a cell above/below, Ctrl+↑/↓ move it
+ *                 A/B insert a cell above/below, Ctrl+↑/↓ move it,
+ *                 Ctrl+C copies the whole cell (statements and results)
  *
  * Cells are also moved by dragging their left margin (the [n]: prompt).
  */
@@ -20,13 +21,16 @@ import type { StatementResult } from './protocol';
 
 const STORAGE_KEY = 's4m.notebook';
 const TIMEOUT_MS = Number(new URLSearchParams(location.search).get('timeout')) || 15000;
-const SYMBOLS = ['∈', '∉', '⊂', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', '𝒫', '𝓕_A'];
+const SYMBOLS = ['∈', '∉', '⊆', '⊊', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', 'π', 'ⅇ', 'ⅈ', '∞', '𝒫', '𝓕_A'];
 
 interface Cell {
   el: HTMLElement;
   input: HTMLTextAreaElement;
   output: HTMLElement;
   counter: HTMLElement;
+  /** Results of the last run, and the source they came from: for copying. */
+  results: StatementResult[];
+  ranSource: string;
 }
 
 const cellsEl = document.getElementById('cells')!;
@@ -65,12 +69,15 @@ function createCell(source = '', at = cells.length): Cell {
       <button data-act="down" title="Move down (Ctrl+↓)">↓</button>
       <button data-act="add" title="Insert a cell below (B)">+</button>
       <button data-act="delete" title="Delete (Delete)">✕</button>
+      <button data-act="copy" title="Copy the cell: statements and results, with their numbers">⧉</button>
     </div>`;
   const cell: Cell = {
     el,
     input: el.querySelector('textarea')!,
     output: el.querySelector('.output')!,
     counter: el.querySelector('.counter')!,
+    results: [],
+    ranSource: '',
   };
   cell.input.value = source;
   cell.input.addEventListener('input', () => {
@@ -86,8 +93,9 @@ function createCell(source = '', at = cells.length): Cell {
   el.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('textarea, button')) return;
-    // On the drag handle, the default action must stay: it is what starts a drag.
-    if (!target.closest('.counter')) e.preventDefault(); // otherwise the browser would move the focus elsewhere
+    // The default action must stay on the drag handle (it starts a drag) and on
+    // the results (it selects their text, to copy a part of it).
+    if (!target.closest('.counter, .output')) e.preventDefault(); // otherwise the browser would move the focus elsewhere
     selectCell(cell);
   });
   el.addEventListener('keydown', (e) => {
@@ -211,6 +219,14 @@ function selectCell(cell: Cell): void {
 
 function onCommandKey(e: KeyboardEvent, cell: Cell): void {
   const i = cells.indexOf(cell);
+  // Ctrl+C on a selected cell copies all of it, like its ⧉ button,
+  // unless some text of its results is selected: then that text is copied, as usual.
+  if ((e.key === 'c' || e.key === 'C') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    if (String(window.getSelection() ?? '')) return;
+    e.preventDefault();
+    onTool('copy', cell);
+    return;
+  }
   switch (e.key) {
     case 'ArrowUp':
       e.preventDefault();
@@ -254,9 +270,11 @@ async function runCell(cell: Cell): Promise<void> {
   cell.el.dataset.state = 'running';
   cell.counter.textContent = '[*]:';
   cell.output.replaceChildren();
+  cell.results = [];
   let results: StatementResult[];
+  const source = cell.input.value;
   try {
-    results = await kernel.run(cell.input.value.split('\n'));
+    results = await kernel.run(source.split('\n'));
   } catch (e) {
     cell.counter.textContent = '[ ]:';
     cell.el.dataset.state = 'error';
@@ -267,14 +285,17 @@ async function runCell(cell: Cell): Promise<void> {
   const numbers = results.map((r) => r.n).filter((n) => n > 0);
   cell.counter.textContent = !numbers.length ? '[ ]:'
     : numbers.length === 1 ? `[${numbers[0]}]:` : `[${numbers[0]}-${numbers[numbers.length - 1]}]:`;
+  cell.results = results;
+  cell.ranSource = source;
   let ok = true;
   for (const r of results) {
+    const copy = () => formatStatement(r);
     if (r.error) {
       ok = false;
-      appendBlock(cell, r.n, `${r.line}\n${r.error}`, 'error');
+      appendBlock(cell, r.n, `${r.line}\n${r.error}`, 'error', copy);
     } else {
       // A statement with no output still shows its number, since messages may refer to it.
-      appendBlock(cell, r.n, r.output || r.line, r.output ? answerClass(r.output) : 'echo');
+      appendBlock(cell, r.n, r.output || r.line, r.output ? answerClass(r.output) : 'echo', copy);
     }
   }
   cell.el.dataset.state = ok ? 'done' : 'error';
@@ -290,8 +311,11 @@ function answerClass(output: string): string {
   return classes[first] ?? 'plain';
 }
 
-/** One result, with the statement number messages refer to ("statement 4") in front of it. */
-function appendBlock(cell: Cell, n: number, text: string, kind: string): void {
+/**
+ * One result, with the statement number messages refer to ("statement 4") in front of it,
+ * and a copy button shown on hover. `copy` gives the text to copy (by default, the result).
+ */
+function appendBlock(cell: Cell, n: number, text: string, kind: string, copy: () => string = () => text): void {
   const row = document.createElement('div');
   row.className = 'result-row';
   const no = document.createElement('span');
@@ -301,8 +325,75 @@ function appendBlock(cell: Cell, n: number, text: string, kind: string): void {
   const pre = document.createElement('pre');
   pre.className = `result ${kind}`;
   pre.textContent = text;
-  row.append(no, pre);
+  const button = document.createElement('button');
+  button.className = 'copy';
+  button.textContent = '⧉';
+  button.title = 'Copy this statement and its result';
+  button.addEventListener('click', () => void copyText(copy(), button));
+  row.append(no, pre, button);
   cell.output.append(row);
+}
+
+// ------------------------------------------------------------------ copying
+
+/**
+ * A statement and its result, as copied:
+ *   [4] why d = g
+ *       True
+ *       d = g   [Antisymmetry of ≤: …]
+ */
+function formatStatement(r: StatementResult): string {
+  const head = `[${r.n > 0 ? r.n : ' '}] `;
+  const indent = ' '.repeat(head.length);
+  const body = r.error ?? r.output;
+  const lines = [`${head}${r.line.trim()}`];
+  if (body) lines.push(...body.split('\n').map((l) => `${indent}${l}`));
+  return lines.join('\n');
+}
+
+/** The whole cell as it ran: every statement with its number and result, comments and blank lines kept. */
+function formatCell(cell: Cell): string {
+  if (!cell.ranSource) return cell.input.value; // never run: the source alone
+  const out: string[] = [];
+  let k = 0;
+  for (const line of cell.ranSource.split('\n')) {
+    const r = cell.results[k];
+    if (r && r.line === line) {
+      out.push(formatStatement(r));
+      k++;
+    } else {
+      out.push(line); // a comment or a blank line
+    }
+  }
+  // A kernel failure: no statement results, the message is the only output.
+  if (!cell.results.length && cell.output.textContent) out.push(cell.output.textContent);
+  return out.join('\n').replace(/\s+$/, '');
+}
+
+/** Copies to the clipboard, and shows ✓ on the button for a moment. */
+async function copyText(text: string, button: HTMLElement): Promise<void> {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    // Some browsers refuse the clipboard API on file:// pages: the older way still works.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    ok = document.execCommand('copy');
+    area.remove();
+  }
+  const before = button.textContent;
+  button.textContent = ok ? '✓' : '✗';
+  button.title = ok ? 'Copied' : 'Copy failed';
+  setTimeout(() => {
+    button.textContent = before;
+    button.title = button.classList.contains('copy') ? 'Copy this statement and its result' : 'Copy the cell: statements and results, with their numbers';
+  }, 1000);
 }
 
 async function runAll(): Promise<void> {
@@ -377,6 +468,11 @@ function onTool(act: string, cell: Cell): void {
     case 'down': moveCell(cell, 1); break;
     case 'add': focusCell(createCell('', cells.indexOf(cell) + 1)); save(); break;
     case 'delete': removeCell(cell); break;
+    case 'copy': {
+      const button = cell.el.querySelector<HTMLElement>('.tools [data-act="copy"]')!;
+      void copyText(formatCell(cell), button);
+      break;
+    }
   }
 }
 
@@ -490,3 +586,5 @@ window.addEventListener('keydown', (e) => {
 });
 
 (loadStored() ?? EXAMPLE_NOTEBOOK).forEach((s) => createCell(s));
+// The first cell is selected (command mode), ready for the arrows, Enter to type, Ctrl+Enter to run.
+if (cells.length) selectCell(cells[0]);

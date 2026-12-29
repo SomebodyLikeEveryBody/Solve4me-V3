@@ -50,8 +50,12 @@ const page = await build({
 const js = page.outputFiles.find((f) => f.path.endsWith('.js')).text;
 const css = page.outputFiles.find((f) => f.path.endsWith('.css')).text;
 
-// 3. A single index.html: classic inline script (ES modules are blocked under file://).
+// 3. A single index.html: classic inline script (ES modules are blocked under file://),
+//    the favicon and the logo as data URLs (assets/, made by scripts/logo.py).
+const dataUrl = (file) => `data:image/svg+xml;base64,${readFileSync(file).toString('base64')}`;
 const html = readFileSync('src/web/index.html', 'utf8')
+  .replace('__S4M_ICON__', () => dataUrl('assets/icon.svg'))
+  .replace('__S4M_LOGO__', () => dataUrl('assets/logo.svg'))
   .replace('/*__S4M_CSS__*/', () => css)
   .replace('//__S4M_JS__', () => js.replace(/<\/script/gi, '<\\/script'));
 mkdirSync('dist/web', { recursive: true });
