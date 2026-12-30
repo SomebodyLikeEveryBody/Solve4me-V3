@@ -122,6 +122,7 @@ src/web/                  the notebook: worker.ts (kernel), kernel.ts (page side
                           main.ts (cells, keyboard, save/open), index.html, style.css
 theorems/base.s4m      theorem base, written in S4M syntax
 scripts/prepare-giac.mjs  builds dist/giac/ from the npm package (see below)
+.github/workflows/pages.yml  builds, tests and publishes the notebook on GitHub Pages
 assets/                   logo: icon.svg (favicon), logo.svg, logo-dark.svg; built by
                           scripts/logo.py (Inter typeface, outlined), embedded in the notebook
 ```
@@ -136,6 +137,7 @@ Only `src/cli/` and `src/cas/giac-node.ts` depend on Node; the notebook reuses t
 - **Statement numbers.** Every statement run gets a number, counted from the kernel start, and shown in grey in front of its result; the cell's prompt shows the range, e.g. `[1-2]:`. Messages refer to these numbers: `y ≠ 1 from statement 1`, `[hypothesis, statement 3]`. Running a cell again gives its statements new numbers, while facts keep the number of the statement that created them. Comments and empty lines are not numbered. The interactive console shows the next number in its prompt (`[3] s4m>`); a script run with `node dist/s4m.cjs file.s4m` refers to the lines of the file instead (`from line 4`).
 - **Copying.** Hovering a result shows a `⧉` button that copies the statement and its result, with its number (`[3] why a = b` then the answer, indented); `⧉` in the cell toolbar, or `Ctrl+C` when the cell is selected (blue bar), copies the whole cell the same way, comments and blank lines included. Any part of a result can also be selected and copied with `Ctrl+C`.
 - **Saving.** The notebook is autosaved in the browser (localStorage); *Save* / *Open* use a `.s4m.json` file.
+- **Online.** The notebook is published on GitHub Pages by `.github/workflows/pages.yml`: at every push to `main`, GitHub installs the exact dependencies (`npm ci`), builds and runs the whole test suite (`node scripts/build.mjs --test`), and publishes `dist/web/` only if every test passes. `dist/` is never committed, so the page online is always built from the sources of the commit. To turn it on once: *Settings → Pages → Source: GitHub Actions*. The page works the same over `https://` as from a file.
 - **Version.** The bottom of the help shows the version and the time of the build (`Solve4Me 0.1.0 · built 2026-12-30 12:42 UTC`): a quick way to check that the browser is not showing an old page from its cache (`Ctrl+Shift+R` reloads it).
 
 ### How a question is decided
