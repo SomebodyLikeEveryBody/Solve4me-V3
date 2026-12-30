@@ -1,0 +1,56 @@
+# Publishes the notebook on GitHub Pages at every push to main.
+#
+# The site is built from the sources of the commit, and only if every test
+# passes: dist/ is never committed. One setting is needed once, in the
+# repository: Settings → Pages → Source: GitHub Actions.
+name: Notebook on GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # a manual run, from the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push cancels an older run that has not finished.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Exact versions from package-lock.json (Giac included).
+      - run: npm ci
+
+      # Parser, TypeScript check, bundles, the notebook, then the whole test suite:
+      # a failing test stops here, and nothing is published.
+      - run: node scripts/build.mjs --test
+
+      - uses: actions/configure-pages@v5
+
+      # dist/web: index.html, giac.js and Giac's license.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
