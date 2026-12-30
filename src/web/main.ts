@@ -21,7 +21,9 @@ import type { StatementResult } from './protocol';
 
 const STORAGE_KEY = 's4m.notebook';
 const TIMEOUT_MS = Number(new URLSearchParams(location.search).get('timeout')) || 15000;
-const SYMBOLS = ['∈', '∉', '⊆', '⊊', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', 'π', 'ⅇ', 'ⅈ', '∞', '𝒫', '𝓕_A'];
+/** Tooltips of the symbols that are not obvious. */
+const SYMBOL_NAMES: Record<string, string> = { 'ⅇ': "Euler's number", 'ⅈ': 'imaginary unit', '𝒫': 'power set', '𝓕_A': 'set of maps', 'ƒ': 'function defined by a rule: ƒ(x ↦ …)', '↦': 'maps to', '∂': 'derivative: ∂f, ∂(x^2), ∂_x(x·y)', '⁺': 'from the right: lim(g, x → 0⁺)', '⁻': 'from the left: lim(g, x → 0⁻)' };
+const SYMBOLS = ['∈', '∉', '⊆', '⊊', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', 'π', 'ⅇ', 'ⅈ', '∞', '𝒫', '𝓕_A', 'ƒ', '↦', '∂', '⁺', '⁻'];
 
 interface Cell {
   el: HTMLElement;
@@ -266,9 +268,30 @@ function focusCell(cell: Cell): void {
 
 // ------------------------------------------------------------------ running
 
+// One cell runs at a time; the others wait their turn, shown with an hourglass (⏳), as in Jupyter.
+let queue: Promise<void> = Promise.resolve();
+
+/** Runs the cell after the ones already waiting. */
+function enqueue(cell: Cell): Promise<void> {
+  cell.el.dataset.state = 'queued';
+  cell.counter.textContent = '[⏳]:';
+  cell.counter.title = 'Waiting for the cells before it to run';
+  queue = queue.then(() => runCell(cell)).catch(() => undefined);
+  return queue;
+}
+
+/** While a cell runs, its prompt shows a spinner. */
+function showRunning(cell: Cell): void {
+  const spinner = document.createElement('span');
+  spinner.className = 'spinner';
+  spinner.setAttribute('aria-label', 'running');
+  cell.counter.replaceChildren('[', spinner, ']:');
+  cell.counter.title = 'Running';
+}
+
 async function runCell(cell: Cell): Promise<void> {
   cell.el.dataset.state = 'running';
-  cell.counter.textContent = '[*]:';
+  showRunning(cell);
   cell.output.replaceChildren();
   cell.results = [];
   let results: StatementResult[];
@@ -277,12 +300,14 @@ async function runCell(cell: Cell): Promise<void> {
     results = await kernel.run(source.split('\n'));
   } catch (e) {
     cell.counter.textContent = '[ ]:';
+    cell.counter.title = 'Drag to move the cell';
     cell.el.dataset.state = 'error';
     appendBlock(cell, 0, e instanceof KernelTimeout ? e.message : `Kernel error: ${(e as Error).message}`, 'error');
     return;
   }
   // The cell's prompt shows the numbers of its statements: [4] or [4-7].
   const numbers = results.map((r) => r.n).filter((n) => n > 0);
+  cell.counter.title = 'Drag to move the cell';
   cell.counter.textContent = !numbers.length ? '[ ]:'
     : numbers.length === 1 ? `[${numbers[0]}]:` : `[${numbers[0]}-${numbers[numbers.length - 1]}]:`;
   cell.results = results;
@@ -400,7 +425,12 @@ async function runAll(): Promise<void> {
   restartKernel();
   // Unlike Jupyter, keep going after a failing cell: a failed statement is
   // atomic and leaves the context untouched, so the next cells are unaffected.
-  for (const cell of cells) await runCell(cell);
+  const all = [...cells];
+  for (const cell of all) {
+    cell.el.dataset.state = 'queued';
+    cell.counter.textContent = '[⏳]:';
+  }
+  for (const cell of all) await enqueue(cell);
 }
 
 function restartKernel(): void {
@@ -440,7 +470,7 @@ function onKey(e: KeyboardEvent, cell: Cell): void {
  */
 function runShortcut(e: KeyboardEvent, cell: Cell, mode: 'command' | 'edit'): boolean {
   if (e.shiftKey) {
-    void runCell(cell);
+    enqueue(cell);
     const next = cells[cells.indexOf(cell) + 1];
     if (!next) focusCell(createCell());
     else if (mode === 'edit') focusCell(next);
@@ -449,11 +479,11 @@ function runShortcut(e: KeyboardEvent, cell: Cell, mode: 'command' | 'edit'): bo
     return true;
   }
   if (e.ctrlKey || e.metaKey) {
-    void runCell(cell);
+    enqueue(cell);
     return true; // the focus does not move
   }
   if (e.altKey) {
-    void runCell(cell);
+    enqueue(cell);
     focusCell(createCell('', cells.indexOf(cell) + 1));
     save();
     return true;
@@ -463,7 +493,7 @@ function runShortcut(e: KeyboardEvent, cell: Cell, mode: 'command' | 'edit'): bo
 
 function onTool(act: string, cell: Cell): void {
   switch (act) {
-    case 'run': void runCell(cell); break;
+    case 'run': enqueue(cell); break;
     case 'up': moveCell(cell, -1); break;
     case 'down': moveCell(cell, 1); break;
     case 'add': focusCell(createCell('', cells.indexOf(cell) + 1)); save(); break;
@@ -568,11 +598,31 @@ document.querySelector('header')!.addEventListener('click', (e) => {
   if (act) actions[act]?.();
 });
 
+// Light or dark theme: set before the first paint by index.html, switched here and remembered.
+const themeButton = document.getElementById('theme')!;
+function showTheme(): void {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  themeButton.textContent = dark ? '☀' : '☾';
+  themeButton.title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+}
+themeButton.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus where it is
+themeButton.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem('s4m-theme', next);
+  } catch {
+    // Storage unavailable (some file:// settings): the choice lasts for this page only.
+  }
+  showTheme();
+});
+showTheme();
+
 const palette = document.getElementById('palette')!;
 for (const s of SYMBOLS) {
   const b = document.createElement('button');
   b.textContent = s;
-  b.title = `Insert ${s}`;
+  b.title = `Insert ${s}${SYMBOL_NAMES[s] ? ` (${SYMBOL_NAMES[s]})` : ''}`;
   b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the caret in the cell
   b.addEventListener('click', () => insertSymbol(s));
   palette.append(b);

@@ -7,6 +7,7 @@
  */
 import { compareByBounds, enclose } from './intervals';
 import { compareSets } from './setcompare';
+import { compareIntegers, hasInteger as hasIntegerIn, integersBetween, isIntegral, lowestInteger } from './lattice';
 import { key, show, type SetName, type Term } from './terms';
 
 const BOUNDS = 'Interval arithmetic';
@@ -98,19 +99,30 @@ export function finiteSet(t: Term): Term | null {
       const kept = fx && filterIn(numbersOf(fx)!, Y, true);
       if (kept) return finiteOf(kept);
     }
-    // The integers (natural numbers) of a bounded interval: listed.
+    // The integers of a bounded interval in a set of integers (ℤ, ℕ, 2ℤ + 1…): listed.
     for (const [X, Y] of [[A, B], [B, A]]) {
-      if (X.t !== 'set' || (X.name !== 'Z' && X.name !== 'N')) continue;
+      if (!isIntegral(X)) continue;
       if (Y.t !== 'op' || !INTERVAL_OPS.includes(Y.op)) continue;
       const [lo, hi] = Y.args;
-      if (!isNum(hi) || !(isNum(lo) || (X.name === 'N' && isInfinite(lo)))) continue;
-      const from = isNum(lo) ? (lo.p / lo.q) - 1n : -1n;
+      const start = lowestInteger(X); // ℕ, 2ℕ + 1: bounded below
+      // Bounds such as √10: the integers around their enclosures, each one tested exactly.
+      if (!isNum(hi) || !(isNum(lo) || (start !== null && isInfinite(lo)))) {
+        const eh = isInfinite(hi) ? null : enclose(hi);
+        const el = isInfinite(lo) ? null : enclose(lo);
+        if (!eh || !(el || start !== null)) continue;
+        const from = el ? el.lo.p / el.lo.q - 2n : start! - 1n;
+        const to = eh.hi.p / eh.hi.q + 2n;
+        if (to - from > BigInt(LIMIT)) return null;
+        const ints: Num[] = [];
+        for (let k = from; k <= to; k++) if (hasIntegerIn(X, k)) ints.push({ t: 'num', p: k, q: 1n });
+        const kept = filterIn(ints, Y, true);
+        return kept ? finiteOf(kept) : null;
+      }
+      const from = isNum(lo) ? (lo.p / lo.q) - 1n : start! - 1n;
       const to = hi.p / hi.q + 1n;
       if (to - from > BigInt(LIMIT)) return null;
-      const ints: Num[] = [];
-      for (let k = from; k <= to; k++) ints.push({ t: 'num', p: k, q: 1n });
-      const kept = filterIn(ints, op('inter', X, Y), true);
-      return kept ? finiteOf(kept) : null;
+      const found = integersBetween(op('inter', X, Y), from, to);
+      return found ? finiteOf(found.map((k) => ({ t: 'num', p: k, q: 1n }) as Num)) : null;
     }
   }
   return null;
@@ -140,8 +152,8 @@ function equalSets(a: Term, b: Term): Decision | null {
     const [f, inf] = fa ? [a, b] : [b, a];
     return { value: false, by: `Computation on sets: ${show(f)} is finite, ${show(inf)} is not` };
   }
-  // Infinite sets: compared on each part of ℝ, for each kind of number.
-  return isSetTerm(a) && isSetTerm(b) ? compareSets(a, b, 'eq', memberOf) : null;
+  // Infinite sets: compared on each part of ℝ, for each kind of number; sets of integers by their residues.
+  return isSetTerm(a) && isSetTerm(b) ? (compareSets(a, b, 'eq', memberOf) ?? compareIntegers(a, b, 'eq')) : null;
 }
 
 /** Membership of a number in a set, by the deciders: true, false, or null if not decided. */
@@ -153,7 +165,7 @@ function memberOf(x: Num, set: Term): boolean | null {
 /** A set expression (not a number): a number set, an interval, a finite set, or an operation on sets. */
 function isSetTerm(t: Term): boolean {
   if (t.t === 'set') return true;
-  return t.t === 'op' && [...INTERVAL_OPS, 'finite', 'union', 'inter', 'setminus'].includes(t.op);
+  return t.t === 'op' && [...INTERVAL_OPS, 'finite', 'union', 'inter', 'setminus', 'affset'].includes(t.op);
 }
 
 export function decide(p: Term): Decision | null {
@@ -180,6 +192,10 @@ export function decide(p: Term): Decision | null {
       if (key(a) === key(b)) return { value: true, by: 'Identity' };
       const sets = equalSets(a, b);
       if (sets) return sets;
+      // Rational values computed exactly (|-1| = 1, (-2)^2 = 4): equal or not.
+      const ea = enclose(a), eb = enclose(b);
+      const point = (e: ReturnType<typeof enclose>) => e !== null && e.lo.p * e.hi.q === e.hi.p * e.lo.q;
+      if (point(ea) && point(eb)) return { value: ea!.lo.p * eb!.lo.q === eb!.lo.p * ea!.lo.q, by: 'Exact computation' };
       // Disjoint enclosures prove a ≠ b; overlapping ones prove nothing (√2·√8 = 4 stays open).
       const c = compareByBounds(a, b);
       return c === -1 || c === 1 ? { value: false, by: BOUNDS } : null;
@@ -218,14 +234,25 @@ export function decide(p: Term): Decision | null {
       if (b.t === 'op' && b.op === 'finite' && b.args.every(isNum) && isNum(a)) {
         return { value: b.args.some((e) => cmp(a, e as Num) === 0), by: 'Exact computation' };
       }
+      // √10 ∈ ℕ: strictly between two consecutive integers, it is not an integer.
+      if (!isNum(a) && b.t === 'set' && (b.name === 'N' || b.name === 'Z')) {
+        const e = enclose(a);
+        if (e) {
+          const lo = e.lo.p / e.lo.q - (e.lo.p < 0n && e.lo.p % e.lo.q !== 0n ? 1n : 0n); // ⌊lo⌋
+          const strictlyAbove = e.lo.p > lo * e.lo.q; // lo is not an integer itself
+          if (strictlyAbove && e.hi.p < (lo + 1n) * e.hi.q) {
+            return { value: false, by: `${show(a)} is not an integer: ${lo} < ${show(a)} < ${lo + 1n}` };
+          }
+        }
+      }
       // A closed expression that can be enclosed is a real number: π ∈ ℝ, √2 ∈ ℂ.
       if (!isNum(a) && b.t === 'set' && (b.name === 'R' || b.name === 'C') && enclose(a)) {
         return { value: true, by: BOUNDS };
       }
-      // π ∈ [3, 4]: both bounds compared through enclosures.
-      if (!isNum(a) && b.t === 'op' && INTERVAL_OPS.includes(b.op)) {
-        const lo = compareByBounds(a, b.args[0]);
-        const hi = compareByBounds(a, b.args[1]);
+      // π ∈ [3, 4], 3 ∈ ]-√10, √10[: both bounds compared through enclosures.
+      if (b.t === 'op' && INTERVAL_OPS.includes(b.op)) {
+        const lo = isInfinite(b.args[0]) ? 1 : compareByBounds(a, b.args[0]);
+        const hi = isInfinite(b.args[1]) ? -1 : compareByBounds(a, b.args[1]);
         if (lo === null || hi === null) return null;
         const okLo = b.op === 'icc' || b.op === 'ico' ? lo >= 0 : lo > 0;
         const okHi = b.op === 'icc' || b.op === 'ioc' ? hi <= 0 : hi < 0;
@@ -253,7 +280,7 @@ export function decide(p: Term): Decision | null {
         return { value: true, by: 'Definition of an interval' };
       }
       // A ⊆ B between computable sets of numbers (inclusion in the broad sense).
-      return isSetTerm(a) && isSetTerm(b) ? compareSets(a, b, 'subseteq', memberOf) : null;
+      return isSetTerm(a) && isSetTerm(b) ? (compareSets(a, b, 'subseteq', memberOf) ?? compareIntegers(a, b, 'subseteq')) : null;
   }
   return null;
 }

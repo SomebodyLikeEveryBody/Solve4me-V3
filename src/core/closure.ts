@@ -107,6 +107,14 @@ function member(kb: KB, t: Term, rank: number): Proof | null {
     case 'fn:sin':
     case 'fn:cos': return rank >= R ? rule(`${FN_NAME[t.op]} of a real: a ∈ ℝ ⇒ ${t.op.slice(3)}(a) ∈ ℝ`, all([a], R)) : null;
     case 'fn:abs': return rank >= R ? rule('Absolute value: a ∈ ℂ ⇒ |a| ∈ ℝ', all([a], RANK.C)) : null;
+    case 'fn:arctan': return rank >= R ? rule('Arctangent of a real: a ∈ ℝ ⇒ arctan(a) ∈ ℝ', all([a], R)) : null;
+    case 'fn:arcsin':
+    case 'fn:arccos': {
+      const name = t.op.slice(3);
+      const minusOne: Term = { t: 'num', p: -1n, q: 1n };
+      const one: Term = { t: 'num', p: 1n, q: 1n };
+      return rank >= R ? rule(`${name === 'arcsin' ? 'Arcsine' : 'Arccosine'} of a real: a ∈ ℝ ∧ -1 ≤ a ≤ 1 ⇒ ${name}(a) ∈ ℝ`, all([a], R), op('le', minusOne, a), op('le', a, one)) : null;
+    }
     case 'fn:round':
     case 'fn:floor':
     case 'fn:ceil':

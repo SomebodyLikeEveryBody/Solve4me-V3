@@ -60,6 +60,11 @@ export function fold(t: Term): Term {
   if (t.t !== 'op') return t;
   const args = t.args.map(fold);
   const n = args.every((a) => a.t === 'num') ? (args as Extract<Term, { t: 'num' }>[]) : null;
+  // A computation on numbers written with decimals gives a decimal when it is one: 0.1 + 0.2 is 0.3.
+  if (n && n.some((a) => a.decimals !== undefined)) {
+    const r = fold({ t: 'op', op: t.op, args: n.map(({ t: _, p, q }) => ({ t: 'num' as const, p, q })) });
+    return decimalsAsWritten(r, true);
+  }
   if (n) {
     switch (t.op) {
       case 'add': return num(n[0].p * n[1].q + n[1].p * n[0].q, n[0].q * n[1].q);
@@ -75,6 +80,26 @@ export function fold(t: Term): Term {
     }
   }
   return { t: 'op', op: t.op, args };
+}
+
+/**
+ * The numbers of a term that are decimal numbers (their denominator divides a
+ * power of 10) written with their decimals, when `decimals` is true: 33/100 is
+ * shown 0.33. Integers and other rationals (1/3) are left as they are.
+ */
+export function decimalsAsWritten(t: Term, decimals: boolean): Term {
+  if (!decimals) return t;
+  if (t.t === 'op') return { ...t, args: t.args.map((a) => decimalsAsWritten(a, true)) };
+  if (t.t !== 'num' || t.q === 1n || t.decimals !== undefined) return t;
+  let q = t.q;
+  let places = 0;
+  let twos = 0;
+  let fives = 0;
+  while (q % 2n === 0n) { q /= 2n; twos++; }
+  while (q % 5n === 0n) { q /= 5n; fives++; }
+  if (q !== 1n) return t;
+  places = Math.max(twos, fives);
+  return { ...t, decimals: places };
 }
 
 /**
@@ -112,7 +137,9 @@ const PREC: Record<string, number> = {
 
 function wrap(child: Term, parentPrec: number): string {
   const s = show(child);
-  const p = child.t === 'op' ? PREC[child.op] ?? 10 : 10;
+  // a·S + b: a sum when shifted (ℝ ∖ (πℤ + π/2)), a product otherwise (ℝ ∖ 2ℤ).
+  const shifted = (u: Extract<Term, { t: 'op' }>) => !(u.args[2]?.t === 'num' && u.args[2].p === 0n);
+  const p = child.t === 'op' ? (child.op === 'affset' ? (shifted(child) ? 6 : 8) : PREC[child.op] ?? 10) : 10;
   return p < parentPrec || (p === parentPrec && parentPrec === 9) ? `(${s})` : s;
 }
 
@@ -143,21 +170,37 @@ export function show(t: Term): string {
           if (inner.t === 'op' && (REL_GLYPH[inner.op] || inner.op.startsWith('is:'))) return `¬(${show(inner)})`;
           return `¬${wrap(inner, 5)}`;
         }
-        case 'and': return `${wrap(a[0], 3)} ∧ ${wrap(a[1], 3)}`;
+        case 'and': {
+          // a < b ∧ b ≤ c is written a < b ≤ c.
+          const [l, r] = a;
+          const SIGN: Record<string, string> = { lt: '<', le: '≤' };
+          if (l.t === 'op' && r.t === 'op' && SIGN[l.op] && SIGN[r.op] && key(l.args[1]) === key(r.args[0])) {
+            return `${show(l.args[0])} ${SIGN[l.op]} ${show(l.args[1])} ${SIGN[r.op]} ${show(r.args[1])}`;
+          }
+          return `${wrap(a[0], 3)} ∧ ${wrap(a[1], 3)}`;
+        }
         case 'or': return `${wrap(a[0], 2)} ∨ ${wrap(a[1], 2)}`;
         case 'implies': return `${wrap(a[0], 2)} ⇒ ${wrap(a[1], 1)}`;
         case 'add': return `${wrap(a[0], 6)} + ${wrap(a[1], 7)}`;
         case 'sub': return `${wrap(a[0], 6)} - ${wrap(a[1], 7)}`;
         // A number times ⅈ is written as on paper: 2ⅈ, 0.866ⅈ.
-        case 'mul': return a[0].t === 'num' && a[1].t === 'op' && a[1].op === 'imag'
-          ? `${show(a[0])}ⅈ` : `${wrap(a[0], 7)}·${wrap(a[1], 8)}`;
+        case 'mul': {
+          if (a[0].t === 'num' && a[1].t === 'op' && a[1].op === 'imag') return `${show(a[0])}ⅈ`;
+          // ⅈ before a radical or a constant, as on paper: ⅈ√3, 2ⅈπ, ⅈ(1 + √2).
+          const imaginary = (u: Term) => u.t === 'op' && (u.op === 'imag' || (u.op === 'mul' && u.args[0].t === 'num' && u.args[1].t === 'op' && u.args[1].op === 'imag'));
+          const glued = (u: Term) => u.t === 'op' && ['fn:sqrt', 'pi', 'euler'].includes(u.op);
+          if (imaginary(a[0]) && glued(a[1])) return `${show(a[0])}${show(a[1])}`;
+          if (imaginary(a[0]) && a[1].t === 'op' && (a[1].op === 'add' || a[1].op === 'sub')) return `${show(a[0])}(${show(a[1])})`;
+          return `${wrap(a[0], 7)}·${wrap(a[1], 8)}`;
+        }
         case 'div': return `${wrap(a[0], 7)}/${wrap(a[1], 8)}`;
         case 'neg': return a[0].t === 'op' && a[0].op === 'inf' ? '-∞' : `-${wrap(a[0], 8)}`;
         case 'inf': return '+∞';
         case 'imag': return 'ⅈ';
         case 'solve': return `solve(${show(a[0])}${a[1] ? ` for ${show(a[1])}` : ''})`;
         case 'nsolve': return `nsolve(${show(a[0])}${a[2] ? ` for ${show(a[2])}` : ''}${a[1] && key(a[1]) !== '10' ? `, ${show(a[1])}` : ''})`;
-        case 'pow': return `${wrap(a[0], 9)}^${wrap(a[1], 9)}`;
+        // A negative or fractional base is put in parentheses: (-1)^4, (1/2)^3.
+        case 'pow': return a[0].t === 'num' && (a[0].p < 0n || a[0].q !== 1n) ? `(${show(a[0])})^${wrap(a[1], 9)}` : `${wrap(a[0], 9)}^${wrap(a[1], 9)}`;
         case 'apply': return `${show(a[0])}(${a.slice(1).map(show).join(', ')})`;
         case 'Pow': return `𝒫(${show(a[0])})`;
         case 'FA': return `𝓕_A(${show(a[0])} → ${show(a[1])})`;
@@ -167,7 +210,12 @@ export function show(t: Term): string {
         case 'ico': return isZero(a[0]) && isPlusInf(a[1]) ? 'ℝ₊' : `[${show(a[0])}, ${show(a[1])}[`;
         case 'ioc': return `]${show(a[0])}, ${show(a[1])}]`;
         case 'finite': return a.length ? `{${a.map(show).join(', ')}}` : '∅';
-        case 'union': return `${wrap(a[0], 6)} ∪ ${wrap(a[1], 7)}`;
+        case 'union': {
+          // (2πℤ + π/6) ∪ (2πℤ + 5π/6): a shifted lattice or a periodic set in parentheses on both sides.
+          const shifted = (u: Term) => u.t === 'op' && (u.op === 'periodic' || (u.op === 'affset' && !(u.args[2].t === 'num' && u.args[2].p === 0n)));
+          const side = (u: Term, prec: number) => (shifted(u) ? `(${show(u)})` : wrap(u, prec));
+          return `${side(a[0], 6)} ∪ ${side(a[1], 7)}`;
+        }
         case 'setminus':
           // S ∖ {0} is written S*.
           if (a[0].t === 'set' && a[1].t === 'op' && a[1].op === 'finite' && a[1].args.length === 1 && isZero(a[1].args[0])) return `${show(a[0])}*`;
@@ -177,10 +225,92 @@ export function show(t: Term): string {
           if (a[0].t === 'set' && a[1].t === 'op' && (a[1].op === 'ico' || a[1].op === 'ioo') && isZero(a[1].args[0]) && isPlusInf(a[1].args[1])) {
             return `${show(a[0])}₊${a[1].op === 'ioo' ? '*' : ''}`;
           }
-          return `${wrap(a[0], 7)} ∩ ${wrap(a[1], 8)}`;
+          const periodicSide = (u: Term, prec: number) => (u.t === 'op' && u.op === 'periodic' ? `(${show(u)})` : wrap(u, prec));
+          return `${periodicSide(a[0], 7)} ∩ ${periodicSide(a[1], 8)}`;
         case 'pi': return 'π';
+        case 'lambda': {
+          // ƒ(A → B, x ↦ g(x)); deduced sets not yet computed are left out: ƒ(x ↦ g(x)).
+          const [x, body, start, arrival] = a;
+          const bare = (u: Term): Term => (u.t === 'var' && x.t === 'var' && u.name === x.name ? { t: 'sym', name: u.name } : u.t === 'op' ? { ...u, args: u.args.map(bare) } : u);
+          const rule = `${show(bare(x))} ↦ ${show(bare(body))}`;
+          const auto = (u: Term) => u.t === 'op' && u.op === 'auto';
+          if (auto(start) && auto(arrival)) {
+            const within = [start, arrival].map((u) => (u as Extract<Term, { t: 'op' }>).args[0]);
+            const plain = within.every((u) => u.t === 'set' && u.name === 'R');
+            return plain ? `ƒ(${rule})` : `ƒ(${rule} within ${show(within[0])} → ${show(within[1])})`;
+          }
+          return `ƒ(${show(start)} → ${show(arrival)}, ${rule})`;
+        }
+        case 'auto': return show(a[0]);
+        case 'pieces': return a.map(show).join(', ');
+        case 'select': return `${a[0].t === 'var' ? a[0].name : show(a[0])}(${show(a[1])})`; // f(t), f by pieces, its piece not known yet
+        case 'piece': return a[1].t === 'op' && a[1].op === 'otherwise' ? `${show(a[0])} otherwise` : `${show(a[0])} if ${show(a[1])}`;
+        case 'affset': {
+          // a·S + b: 2ℤ, 2ℤ + 1, ⅈℝ₊, πℤ + π/2.
+          const [S, k, b] = a;
+          const one = (u: Term, v: bigint) => u.t === 'num' && u.p === v && u.q === 1n;
+          const constant = (u: Term) => u.t === 'op' && (u.op === 'imag' || u.op === 'pi' || u.op === 'euler');
+          const coefficient = one(k, 1n) ? '' : one(k, -1n) ? '-' : k.t === 'num' && k.q === 1n ? show(k)
+            : constant(k) ? show(k)
+            : k.t === 'op' && k.op === 'mul' && k.args[0].t === 'num' && k.args[0].q === 1n && constant(k.args[1]) ? `${show(k.args[0])}${show(k.args[1])}` // 2πℤ
+            : `(${show(k)})`;
+          const main = `${coefficient}${show(S)}`;
+          if (b.t === 'num' && b.p === 0n) return main;
+          if (b.t === 'num' && b.p < 0n) return `${main} - ${show({ ...b, p: -b.p })}`;
+          // 2πℤ - π/6 rather than 2πℤ + -π/6 (not for a sum: 2πℤ + (-1 + π)).
+          const text = show(b);
+          if (text.startsWith('-') && !(b.t === 'op' && (b.op === 'add' || b.op === 'sub'))) return `${main} - ${text.slice(1)}`;
+          return `${main} + ${text}`;
+        }
+        case 'lim': {
+          // lim(g, x → a⁺)
+          const side = a[3].t === 'num' ? (a[3].p > 0n ? '⁺' : a[3].p < 0n ? '⁻' : '') : '';
+          return `lim(${show(a[0])}, ${show(a[1])} → ${showPoint(a[2])}${side})`;
+        }
+        case 'limf': {
+          const side = a[2].t === 'num' ? (a[2].p > 0n ? '⁺' : a[2].p < 0n ? '⁻' : '') : '';
+          return `lim(${show(a[0])}, ${showPoint(a[1])}${side})`;
+        }
+        case 'deriv': {
+          // ∂f, ∂^2f, ∂(x^2 + 1)
+          const order = a[1].t === 'num' && a[1].p !== 1n ? `^${show(a[1])}` : '';
+          const arg = a[0].t === 'sym' || (a[0].t === 'op' && a[0].op === 'deriv') ? show(a[0]) : `(${show(a[0])})`;
+          return `∂${order}${arg}`;
+        }
+        case 'pderiv': {
+          const order = a[2].t === 'num' && a[2].p !== 1n ? `^${show(a[2])}` : '';
+          return `∂_${show(a[1])}${order}(${show(a[0])})`;
+        }
+        case 'periodic': {
+          // I + pℤ: ]π/6, 5π/6[ + 2πℤ, (]0, 1[ ∪ ]2, 3[) + 4ℤ.
+          const lattice = show({ t: 'op', op: 'affset', args: [{ t: 'set', name: 'Z' }, a[1], { t: 'num', p: 0n, q: 1n }] });
+          const base = a[0].t === 'op' && a[0].op === 'union' ? `(${show(a[0])})` : show(a[0]);
+          return `${base} + ${lattice}`;
+        }
+        case 'restrict': return a[2].t === 'op' && a[2].op === 'keep' ? `${show(a[0])}|_${show(a[1])}` : `ƒ(${show(a[1])} → ${show(a[2])}, ${show(a[0])})`;
+        case 'image': return `${show(a[0])}(${show(a[1])})`;
+        case 'dom': return a[0].t === 'sym' ? `D_${a[0].name}` : `dom(${show(a[0])})`;
+        case 'imof': return a[0].t === 'sym' ? `Im_${a[0].name}` : `im(${show(a[0])})`;
+        case 'srcof': return a[0].t === 'sym' ? `Src_${a[0].name}` : `src(${show(a[0])})`;
+        case 'tgtof': return a[0].t === 'sym' ? `Tgt_${a[0].name}` : `tgt(${show(a[0])})`;
         case 'euler': return 'ⅇ';
+        case 'setof': {
+          // {g(x) | x ∈ S}, the bound variable shown as a plain name.
+          const [x, e, set] = a;
+          const bare = (u: Term): Term => (u.t === 'var' && x.t === 'var' && u.name === x.name ? { t: 'sym', name: u.name } : u.t === 'op' ? { ...u, args: u.args.map(bare) } : u);
+          return `{${show(bare(e))} | ${show(bare(x))} ∈ ${show(set)}}`;
+        }
+        case 'builder': {
+          // {x ∈ A | P}, the bound variable shown as a plain name.
+          const [x, set, p] = a;
+          const bare = (u: Term): Term => (u.t === 'var' && x.t === 'var' && u.name === x.name ? { t: 'sym', name: u.name } : u.t === 'op' ? { ...u, args: u.args.map(bare) } : u);
+          return `{${show(bare(x))} ∈ ${show(set)} | ${show(bare(p))}}`;
+        }
       }
+      if (t.op === 'fn:re') return `Re(${show(a[0])})`;
+      if (t.op === 'fn:im') return `Im(${show(a[0])})`;
+      if (t.op === 'csqrt') return show({ t: 'op', op: 'fn:sqrt', args: a });
+      if (t.op === 'cln') return show({ t: 'op', op: 'fn:ln', args: a });
       if (t.op === 'fn:sqrt') {
         // √2, √x, √π without parentheses; √(x + 1) with them.
         const r = a[0];
@@ -309,4 +439,11 @@ function isZero(t: Term): boolean {
 
 function isPlusInf(t: Term): boolean {
   return t.t === 'op' && t.op === 'inf';
+}
+
+/** The point of a limit: +∞, -∞, or a number. */
+function showPoint(t: Term): string {
+  if (t.t === 'op' && t.op === 'inf') return '+∞';
+  if (t.t === 'op' && t.op === 'neg' && t.args[0].t === 'op' && t.args[0].op === 'inf') return '-∞';
+  return show(t);
 }

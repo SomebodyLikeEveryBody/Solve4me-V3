@@ -79,7 +79,7 @@ const scale = (u: Form, a: Q): Form => combine(u, a, constant(ZERO), ZERO);
 
 /** Operations that make a set, a proposition or a tuple: never an arithmetic atom. */
 const NOT_ARITHMETIC = new Set([
-  'finite', 'icc', 'ioo', 'ico', 'ioc', 'Pow', 'FA', 'Fun', 'setminus', 'union', 'inter', 'tuple',
+  'finite', 'icc', 'ioo', 'ico', 'ioc', 'periodic', 'affset', 'Pow', 'FA', 'Fun', 'setminus', 'union', 'inter', 'tuple',
   'and', 'or', 'not', 'implies', 'in', 'eq', 'lt', 'le', 'gt', 'ge', 'subseteq', 'subsetneq',
 ]);
 
@@ -784,4 +784,114 @@ export function linearProof(prop: Term, d: LinearDecision): Proof {
   const steps = d.explain?.();
   if (steps) return { ...steps, prop: d.value ? prop : steps.prop };
   return { prop, kind: 'decider', label: d.by, children: d.facts.map((f) => f.proof) };
+}
+
+// ------------------------------------------------------------------ projection on one object
+
+/** A bound of an object: x ⋈ v, and the facts it comes from. */
+export interface Bound { value: Term; strict: boolean; from: Fact[] }
+
+/** What the linear facts say about one object once the others are eliminated. */
+export interface Projection {
+  lower: Bound | null;
+  upper: Bound | null;
+  /** x = v, when the facts force it. */
+  equal: Bound | null;
+  /** x ≠ v, from facts on x alone. */
+  different: Bound[];
+  /** Other objects were eliminated (x < y, y < 3 gives x < 3). */
+  others: Term[];
+  /** A ≠ involving another object was left out: the bounds are then only necessary. */
+  partial: boolean;
+}
+
+const toTerm = (a: Q): Term => ({ t: 'num', p: a.p, q: a.q });
+
+/**
+ * The bounds of x from the linear facts: the other objects are eliminated
+ * (equalities by substitution, inequalities by Fourier-Motzkin), which is the
+ * exact projection for real objects. Null if no linear fact mentions x.
+ */
+export function projectOn(kb: KB, x: Term): Projection | null {
+  const goal = linearize(x);
+  if (!goal || goal.c.size !== 1) return null;
+  const [xKey] = goal.c.keys();
+  const facts = relevant(kb, goal);
+  if (!facts.length) return null;
+  const others = new Set<string>();
+  for (const c of facts) for (const k of c.f.c.keys()) if (k !== xKey) others.add(k);
+  let partial = facts.some((c) => c.rel === 'ne' && c.f.c.size > 1);
+  let cs: Constraint[] = facts.filter((c) => c.rel !== 'ne' || c.f.c.size === 1);
+  // 1. Equalities: another object is replaced; an equality on x alone is kept.
+  for (;;) {
+    const i = cs.findIndex((c) => c.rel === 'eq' && [...c.f.c.keys()].some((k) => k !== xKey));
+    if (i < 0) break;
+    const e = cs[i];
+    const [y, cy] = [...e.f.c.entries()].find(([k]) => k !== xKey)!;
+    cs = cs.filter((_, j) => j !== i).map((c) => {
+      const cc = c.f.c.get(y);
+      if (!cc) return c;
+      return { f: combine(c.f, ONE, e.f, neg(mul(cc, inv(cy)))), rel: c.rel, from: union(c.from, e.from) };
+    });
+  }
+  // 2. Fourier-Motzkin on every object but x.
+  for (;;) {
+    const y = [...new Set(cs.flatMap((c) => [...c.f.c.keys()]))].find((k) => k !== xKey);
+    if (!y) break;
+    const ne = cs.filter((c) => c.rel === 'ne' && c.f.c.has(y));
+    if (ne.length) partial = true;
+    const eq = cs.filter((c) => c.rel === 'eq' && c.f.c.has(y));
+    const pos = cs.filter((c) => (c.rel === 'lt' || c.rel === 'le') && (c.f.c.get(y)?.p ?? 0n) > 0n);
+    const negs = cs.filter((c) => (c.rel === 'lt' || c.rel === 'le') && (c.f.c.get(y)?.p ?? 0n) < 0n);
+    const rest = cs.filter((c) => !c.f.c.has(y));
+    if (eq.length) return null; // not expected after step 1
+    const next = [...rest];
+    for (const a of pos) {
+      for (const b of negs) {
+        const ca = a.f.c.get(y)!;
+        const cb = b.f.c.get(y)!;
+        next.push({ f: combine(a.f, neg(cb), b.f, ca), rel: a.rel === 'lt' || b.rel === 'lt' ? 'lt' : 'le', from: union(a.from, b.from) });
+      }
+    }
+    if (next.length > LIMIT) return null;
+    cs = next;
+  }
+  // 3. The constraints left are a·x + k ⋈ 0: the tightest bound each way.
+  const order = [...kb.facts.values()];
+  const sorted = (s: Set<Fact>) => [...s].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  let lower: { v: Q; strict: boolean; from: Set<Fact> } | null = null;
+  let upper: { v: Q; strict: boolean; from: Set<Fact> } | null = null;
+  let equal: { v: Q; from: Set<Fact> } | null = null;
+  const different: Bound[] = [];
+  const cmpQ = (a: Q, b: Q) => { const d = a.p * b.q - b.p * a.q; return d < 0n ? -1 : d > 0n ? 1 : 0; };
+  for (const c of cs) {
+    const a = c.f.c.get(xKey);
+    if (!a) continue;
+    const v = neg(mul(c.f.k, inv(a))); // a·x + k ⋈ 0 at x = v
+    if (c.rel === 'eq') { equal = { v, from: c.from }; continue; }
+    if (c.rel === 'ne') { different.push({ value: toTerm(v), strict: false, from: sorted(c.from) }); continue; }
+    const strict = c.rel === 'lt';
+    if (a.p > 0n) {
+      // x < v (or ≤): an upper bound, the smaller the tighter, strict before large at the same value.
+      if (!upper || cmpQ(v, upper.v) < 0 || (cmpQ(v, upper.v) === 0 && strict && !upper.strict)) upper = { v, strict, from: c.from };
+    } else if (!lower || cmpQ(v, lower.v) > 0 || (cmpQ(v, lower.v) === 0 && strict && !lower.strict)) {
+      lower = { v, strict, from: c.from };
+    }
+  }
+  const bound = (b: { v: Q; strict?: boolean; from: Set<Fact> } | null): Bound | null =>
+    b && { value: toTerm(b.v), strict: !!b.strict, from: sorted(b.from) };
+  return {
+    lower: bound(lower),
+    upper: bound(upper),
+    equal: bound(equal),
+    different,
+    others: [...others].map((k) => atomTerms.get(k)!).filter((t) => t),
+    partial,
+  };
+}
+
+/** Whether a relation is linear in plain objects (2x + y < 3, not x·y < 3 or x² < 4). */
+export function isLinearInObjects(p: Term): boolean {
+  const c = constraintOf(p);
+  return !!c && [...c.f.c.keys()].every((k) => atomTerms.get(k)?.t === 'sym');
 }

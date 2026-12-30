@@ -28,7 +28,12 @@ export function toGiac(t: Term): string {
         case 'pi': return 'pi';
         case 'euler': return 'exp(1)';
         case 'imag': return 'i';
+        // √ and ln of a function with complex values (no condition of sign).
+        case 'csqrt': return `sqrt(${a[0]})`;
+        case 'cln': return `ln(${a[0]})`;
       }
+      // arcsin, arccos, arctan are asin, acos, atan for Giac.
+      if (t.op.startsWith('fn:arc')) return `a${t.op.slice(6)}(${a[0]})`;
       if (t.op.startsWith('fn:')) return `${t.op.slice(3)}(${a[0]})`;
     }
   }
@@ -48,6 +53,7 @@ export function fromGiac(s: string): string {
     // Giac's e (exp(1)) is written ⅇ: a user's own e is s4m_e, never touched here.
     .replace(/\bexp\(1\)/g, 'ⅇ')
     .replace(/\be\b(?![+-]?\d)/g, 'ⅇ')
+    .replace(/\ba(sin|cos|tan)\(/g, 'arc$1(')
     .replace(/s4m_/g, '')
     .replace(/abs\(([^()]+)\)/g, '|$1|')
     // √2 for a single token, √(π-3) otherwise: "√pi-3" would read as (√π) - 3.
@@ -61,6 +67,14 @@ function variablesOf(t: Term, out = new Set<string>()): Set<string> {
   if (t.t === 'sym') out.add(t.name);
   if (t.t === 'op') t.args.forEach((a) => variablesOf(a, out));
   return out;
+}
+
+/**
+ * A computed value as it is shown: exp(2) is written ⅇ^2, exp(x + 1) ⅇ^(x + 1).
+ * For display only: inside the engine, exp stays a function (its enclosures, its domain).
+ */
+export function powersOfE(text: string): string {
+  return text.replace(/\bexp\(([\w.√π]+)\)/g, 'ⅇ^$1').replace(/\bexp\(/g, 'ⅇ^(');
 }
 
 /** Exact simplified value of an expression (domains already checked by the engine). */
@@ -140,6 +154,52 @@ function algebraicForm(re: Term, im: Term): Term {
   if (isNum(re) && re.p === 0n) return times(im); // 3ⅈ, -0.1428571429ⅈ, -ⅈ
   const negative = im.p < 0n;
   return { t: 'op', op: negative ? 'sub' : 'add', args: [re, times(negative ? { ...im, p: -im.p } : im)] };
+}
+
+/**
+ * a + b·ⅈ from two exact parts, as written on paper: 1 + 2ⅈ, -1/2 + ⅈ√3/2,
+ * ⅈπ, 3 - ⅈ/2. The coefficient of b is put before ⅈ, its radical or constant
+ * after it, its denominator last.
+ */
+export function exactAlgebraicForm(re: Term, im: Term): Term {
+  type Num = Extract<Term, { t: 'num' }>;
+  const isNum = (t: Term): t is Num => t.t === 'num';
+  const imag: Term = { t: 'op', op: 'imag', args: [] };
+  // b = (k/q)·r with k, q integers and r without a numeric factor (r null when b is a number).
+  const split = (b: Term): { k: bigint; q: bigint; r: Term | null } => {
+    if (isNum(b)) return { k: b.p, q: b.q, r: null };
+    if (b.t === 'op' && b.op === 'neg') { const s = split(b.args[0]); return { ...s, k: -s.k }; }
+    if (b.t === 'op' && b.op === 'div' && isNum(b.args[1]) && b.args[1].q === 1n) {
+      const s = split(b.args[0]);
+      return { ...s, q: s.q * b.args[1].p };
+    }
+    if (b.t === 'op' && b.op === 'mul' && isNum(b.args[0])) {
+      const s = split(b.args[1]);
+      return { k: s.k * b.args[0].p, q: s.q * b.args[0].q, r: s.r };
+    }
+    return { k: 1n, q: 1n, r: b };
+  };
+  const { k, q, r } = split(im);
+  if (k === 0n) return re;
+  const negative = (k < 0n) !== (q < 0n);
+  const K = k < 0n ? -k : k;
+  const Q = q < 0n ? -q : q;
+  let t: Term = K === 1n ? imag : { t: 'op', op: 'mul', args: [{ t: 'num', p: K, q: 1n }, imag] };
+  if (r) t = { t: 'op', op: 'mul', args: [t, r] };
+  if (Q !== 1n) t = { t: 'op', op: 'div', args: [t, { t: 'num', p: Q, q: 1n }] };
+  if (isNum(re) && re.p === 0n) return negative ? { t: 'op', op: 'neg', args: [t] } : t;
+  return { t: 'op', op: negative ? 'sub' : 'add', args: [re, t] };
+}
+
+/** A closed complex number in its algebraic form a + b·ⅈ; the term itself if it is real, has objects or cannot be separated. */
+export async function algebraicValue(t: Term): Promise<Term> {
+  if (variablesOf(t).size) return t;
+  try {
+    const parts = await complexParts(t);
+    return parts ? exactAlgebraicForm(parts.re, parts.im) : t;
+  } catch {
+    return t;
+  }
 }
 
 /**
@@ -378,7 +438,72 @@ export async function exactRoots(expr: Term, x: string): Promise<Term[] | null> 
   if (INEXACT.test(r)) return null;
   const items = splitTopLevel(r.replace(/^(list)?\[|\]$/g, '')).filter((s) => s.trim());
   const roots = items.map((s) => termFromGiac(ev(`simplify(${s})`)));
-  return roots.some((t) => t === null) ? null : (roots as Term[]);
+  if (roots.some((t) => t === null)) return null;
+  // A complex root in its algebraic form: -1/2 + ⅈ√3/2 rather than (ⅈ·√3 - 1)/2.
+  return Promise.all((roots as Term[]).map(algebraicValue));
+}
+
+/**
+ * Whether a closed complex number is shown not to be 0: its real part or the
+ * coefficient of its imaginary part is a rational other than 0 (1 + ⅈ ≠ 0).
+ */
+export async function isNonZeroComplex(t: Term): Promise<boolean> {
+  const imaginary = (u: Term): boolean => u.t === 'op' && (u.op === 'imag' || u.args.some(imaginary));
+  if (variablesOf(t).size || !imaginary(t)) return false;
+  try {
+    const parts = await complexParts(t);
+    return !!parts && [parts.re, parts.im].some((u) => u.t === 'num' && u.p !== 0n);
+  } catch {
+    return false;
+  }
+}
+
+/** The derivative of an expression in x, simplified by Giac; null if Giac fails. */
+export async function derivativeOf(expr: Term, x: string): Promise<Term | null> {
+  const ev = await giac();
+  try {
+    // The shorter of the derivative as Giac gives it and simplified: cos(x)·x + sin(x), 2·|x|.
+    const raw = termFromGiac(ev(`diff(${toGiac(expr)},s4m_${x})`));
+    const simple = termFromGiac(ev(`simplify(diff(${toGiac(expr)},s4m_${x}))`));
+    if (!raw) return simple;
+    if (!simple) return raw;
+    return show(simple).length < show(raw).length ? simple : raw;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Giac's limit of an expression in x at a point (a closed term, or ±∞), from
+ * one side (dir 1: from the right, -1: from the left; 0 for ±∞): a number,
+ * '+inf', '-inf', or null (undefined, a bounded function, or a failure).
+ */
+export async function limitByGiac(expr: Term, x: string, point: Term | '+inf' | '-inf', dir: -1 | 0 | 1): Promise<Term | '+inf' | '-inf' | null> {
+  const ev = await giac();
+  try {
+    const at = point === '+inf' ? '+infinity' : point === '-inf' ? '-infinity' : toGiac(point);
+    const out = ev(dir === 0 ? `limit(${toGiac(expr)},s4m_${x},${at})` : `limit(${toGiac(expr)},s4m_${x},${at},${dir})`).trim();
+    if (out === '+infinity') return '+inf';
+    if (out === '-infinity') return '-inf';
+    if (/infinity|undef|bounded_function|limit\(/.test(out)) return null;
+    return termFromGiac(out);
+  } catch {
+    return null;
+  }
+}
+
+/** The order of a as a root of the polynomial D in x (0 if D(a) ≠ 0), up to 32; null if Giac cannot tell. */
+export async function rootOrder(D: Term, x: string, a: Term): Promise<number | null> {
+  const ev = await giac();
+  try {
+    for (let k = 0; k <= 32; k++) {
+      const v = fromGiac(ev(`simplify(subst(diff(${toGiac(D)},s4m_${x},${k}),s4m_${x}=${toGiac(a)}))`));
+      if (v !== '0') return k;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /** Whether Giac shows that the imaginary part of a closed expression is 0. */
@@ -399,4 +524,41 @@ export async function expandPolynomial(expr: Term): Promise<Term | null> {
   const r = ev(`expand(${toGiac(expr)})`);
   if (/error|Error|undef/.test(r)) return null;
   return termFromGiac(r);
+}
+
+/**
+ * Where a polynomial with real coefficients takes real values, for x = a + ⅈb
+ * in ℂ: the imaginary part Im(P(a + ⅈb)) is computed, then divided by a and b
+ * as long as it vanishes with them. 'all' if it is 0, the parts ℝ (b = 0) and
+ * ⅈℝ (a = 0) otherwise; null if other zeros remain (x³: three lines).
+ */
+export async function realValueLocus(expr: Term, x: string): Promise<{ real: boolean; imaginary: boolean } | 'all' | null> {
+  const ev = await giac();
+  const A = 's4m__re', B = 's4m__im';
+  const g = toGiac(expr);
+  const X = toGiac({ t: 'sym', name: x });
+  let r = ev(`normal(evalc(im(subst(${g}, ${X} = ${A} + i*${B}))))`);
+  if (fromGiac(r) === '0') return 'all';
+  const vanishes = (v: string) => fromGiac(ev(`normal(subst(${r}, ${v} = 0))`)) === '0';
+  let real = false, imaginary = false;
+  for (let i = 0; i < 16 && vanishes(B); i++) { r = ev(`normal((${r})/${B})`); real = true; }
+  for (let i = 0; i < 16 && vanishes(A); i++) { r = ev(`normal((${r})/${A})`); imaginary = true; }
+  // What is left must be a nonzero constant: no other zeros.
+  if (r.includes(A) || r.includes(B) || fromGiac(r) === '0') return null;
+  return { real, imaginary };
+}
+
+/** The numerator of a rational expression, once on one fraction: 1/(n + 1) - 1/4 → 3 - n (up to a constant). */
+export async function numeratorOf(expr: Term): Promise<Term | null> {
+  const ev = await giac();
+  return termFromGiac(ev(`numer(normal(${toGiac(expr)}))`));
+}
+
+/** A rational expression on one fraction: [numerator, denominator] (1/x - 42 → [1 - 42·x, x]). */
+export async function fractionOf(expr: Term): Promise<[Term, Term] | null> {
+  const ev = await giac();
+  const g = `normal(${toGiac(expr)})`;
+  const n = termFromGiac(ev(`numer(${g})`));
+  const d = termFromGiac(ev(`denom(${g})`));
+  return n && d ? [n, d] : null;
 }

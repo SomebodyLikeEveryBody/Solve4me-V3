@@ -62,6 +62,10 @@ export interface SymbolInfo {
   at: number;
   /** For an object defined by a rounding (d := approx(π)): its value as a decimal, 3.141592654. */
   shownAs?: string;
+  /** For a function defined by a rule (f := ƒ(…)): the set of the elements that have an image, D_f; null if not computed. */
+  domain?: Term | null;
+  /** Its image, Im_f = f(D_f); null if not computed. */
+  image?: Term | null;
 }
 
 export class KB {
@@ -69,7 +73,7 @@ export class KB {
   symbols = new Map<string, SymbolInfo>();
   theorems: Theorem[] = [];
   /** User hypotheses (memberships, "such that", Assume), used to look for examples. */
-  hyps: { prop: Term; at: number }[] = [];
+  hyps: { prop: Term; at: number; written?: Term }[] = [];
   refStyle: RefStyle = 'statement';
 
   clone(): KB {

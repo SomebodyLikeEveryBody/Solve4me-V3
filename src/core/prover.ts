@@ -428,7 +428,10 @@ function negate(a: Answer): Answer {
   switch (a.value) {
     case 'True': return { ...a, value: 'False' };
     case 'False': return { ...a, value: 'True' };
-    case 'Independent': return { value: 'Independent', witnesses: a.witnesses && { whenTrue: a.witnesses.whenFalse, whenFalse: a.witnesses.whenTrue } };
+    case 'Independent': {
+      const w = a.witnesses;
+      return { value: 'Independent', witnesses: w && { whenTrue: w.whenFalse, whenFalse: w.whenTrue, someTrue: w.someFalse, someFalse: w.someTrue } };
+    }
     default: return a;
   }
 }
@@ -448,6 +451,25 @@ function signsOf(kb: KB, p: Term): KB | null {
   if (!terms.length) return null;
   let trial: KB | null = null;
   for (const t of terms) {
+    // cos and sin of a real number lie in [-1, 1].
+    if (t.t === 'op' && (t.op === 'fn:cos' || t.op === 'fn:sin')) {
+      const real = prove(kb, op('in', t.args[0], { t: 'set', name: 'R' }));
+      if (real) {
+        const name = t.op.slice(3);
+        const label = `Bounds of ${name}: -1 ≤ ${name}(u) ≤ 1 for u ∈ ℝ`;
+        const minusOne: Term = { t: 'num', p: -1n, q: 1n };
+        const one: Term = { t: 'num', p: 1n, q: 1n };
+        for (const bound of [op('le', minusOne, t), op('le', t, one)]) {
+          if (kb.facts.has(key(bound))) continue;
+          trial ??= kb.clone();
+          try {
+            assertFact(trial, bound, { prop: bound, kind: 'decider', label, children: [real] });
+          } catch {
+            return null;
+          }
+        }
+      }
+    }
     for (const sign of [op('le', { t: 'num', p: 0n, q: 1n }, t), op('lt', { t: 'num', p: 0n, q: 1n }, t)]) {
       if (kb.facts.has(key(sign))) continue;
       const proof = prove(kb, sign);
@@ -516,6 +538,47 @@ function decideIntervalMembership(kb: KB, x: Term, set: Term): Answer | null {
   return { value: 'True', proof: { prop: op('in', x, set), kind: 'decider', label: rule, children: proofs } };
 }
 
+/**
+ * x ∈ A ∖ B, A ∪ B or A ∩ B for an object x, from x ∈ A and x ∈ B:
+ * t ∈ ℝ* from t ∈ ℝ and t ∉ {0}. Null if a part is not decided.
+ */
+function decideSetOperation(kb: KB, x: Term, set: Term): Answer | null {
+  if (!hasObjects(x) || set.t !== 'op' || !['setminus', 'union', 'inter'].includes(set.op)) return null;
+  const [A, B] = set.args;
+  const inA = decideProp(kb, op('in', x, A));
+  const inB = decideProp(kb, op('in', x, B));
+  const decided = (a: Answer) => (a.value === 'True' || a.value === 'False') && a.proof;
+  const step = (a: Answer, s: Term): Proof => ({ ...a.proof!, prop: a.value === 'True' ? op('in', x, s) : op('not', op('in', x, s)) });
+  const RULES: Record<string, string> = {
+    setminus: 'Definition of a set difference: x ∈ A ∖ B ⇔ x ∈ A ∧ x ∉ B',
+    union: 'Definition of a union: x ∈ A ∪ B ⇔ x ∈ A ∨ x ∈ B',
+    inter: 'Definition of an intersection: x ∈ A ∩ B ⇔ x ∈ A ∧ x ∈ B',
+  };
+  const answer = (value: boolean, children: Proof[]): Answer => ({
+    value: value ? 'True' : 'False',
+    proof: { prop: value ? op('in', x, set) : op('not', op('in', x, set)), kind: 'decider', label: RULES[set.op], children },
+  });
+  const t = (a: Answer) => decided(a) && a.value === 'True';
+  const f = (a: Answer) => decided(a) && a.value === 'False';
+  switch (set.op) {
+    case 'setminus':
+      if (t(inA) && f(inB)) return answer(true, [step(inA, A), step(inB, B)]);
+      if (f(inA)) return answer(false, [step(inA, A)]);
+      if (t(inB)) return answer(false, [step(inB, B)]);
+      return null;
+    case 'union':
+      if (t(inA)) return answer(true, [step(inA, A)]);
+      if (t(inB)) return answer(true, [step(inB, B)]);
+      if (f(inA) && f(inB)) return answer(false, [step(inA, A), step(inB, B)]);
+      return null;
+    default:
+      if (t(inA) && t(inB)) return answer(true, [step(inA, A), step(inB, B)]);
+      if (f(inA)) return answer(false, [step(inA, A)]);
+      if (f(inB)) return answer(false, [step(inB, B)]);
+      return null;
+  }
+}
+
 /** Whether a term contains a declared object (a symbol). */
 function hasObjects(t: Term): boolean {
   return t.t === 'sym' || (t.t === 'op' && t.args.some(hasObjects));
@@ -546,7 +609,11 @@ const MAX_CASES = 8;
  */
 function decideByCases(kb: KB, p: Term, written: Term = p): Answer | null {
   const objects = new Set(objectsOf(p));
-  for (const fact of kb.facts.values()) {
+  // The facts that give values first (x ∈ {-1, 1}: cases x = -1, x = 1), then unions of sets,
+  // then disjunctions (x - 1 = 0 ∨ x + 1 = 0): the plainest cases, and no case split inside a case.
+  const rank = (t: Term) => (t.t === 'op' && t.op === 'in' ? (t.args[1].t === 'op' && t.args[1].op === 'finite' ? 0 : 1) : 2);
+  const facts = [...kb.facts.values()].sort((a, b) => rank(a.prop) - rank(b.prop));
+  for (const fact of facts) {
     const cases = casesOf(fact.prop);
     if (!cases) continue;
     const about = fact.prop.t === 'op' && fact.prop.op === 'in' ? fact.prop.args[0] : fact.prop;
@@ -631,21 +698,26 @@ export function decideProp(kb: KB, prop: Term): Answer {
         if (a.value === 'False') return a;
         const b = decideProp(kb, p.args[1]);
         if (b.value === 'False') return b;
-        if (a.value === 'True' && b.value === 'True') return { value: 'True' };
-        return independentOrUnknown(kb, p);
+        if (a.value === 'True' && b.value === 'True') {
+          const both = a.proof && b.proof ? { prop: p, kind: 'decider' as const, label: 'Both hold: a ∧ b', children: [a.proof, b.proof] } : undefined;
+          return { value: 'True', proof: both };
+        }
+        return (isGround(p) ? decideByCases(kb, p, prop) : null) ?? independentOrUnknown(kb, p);
       }
       case 'or': {
         const a = decideProp(kb, p.args[0]);
-        if (a.value === 'True') return a;
+        const one = (r: Answer): Answer => (r.proof ? { value: 'True', proof: { prop: p, kind: 'decider', label: 'One of them holds: a ⇒ a ∨ b', children: [r.proof] } } : r);
+        if (a.value === 'True') return one(a);
         const b = decideProp(kb, p.args[1]);
-        if (b.value === 'True') return b;
+        if (b.value === 'True') return one(b);
         if (a.value === 'False' && b.value === 'False') return { value: 'False' };
-        return independentOrUnknown(kb, p);
+        // x = 1 ∨ x = 2 from x ∈ {1, 2}: true in each case.
+        return (isGround(p) ? decideByCases(kb, p, prop) : null) ?? independentOrUnknown(kb, p);
       }
       case 'implies':
         return decideProp(kb, op('or', op('not', p.args[0]), p.args[1]));
       case 'in': {
-        const byElements = decideFiniteMembership(kb, p.args[0], p.args[1]) ?? decideIntervalMembership(kb, p.args[0], p.args[1]);
+        const byElements = decideFiniteMembership(kb, p.args[0], p.args[1]) ?? decideIntervalMembership(kb, p.args[0], p.args[1]) ?? decideSetOperation(kb, p.args[0], p.args[1]);
         if (byElements) return byElements;
         break;
       }

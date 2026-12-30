@@ -12,6 +12,7 @@ export type Statement =
   | { kind: 'nsolve'; prop: Term; unknown: string | null; digits: Term | null }
   | { kind: 'theorem'; name: string; title: string | null; forward: boolean; vars: string[]; body: Term }
   | { kind: 'unset'; name: string }
+  | { kind: 'about'; name: string; all: boolean }
   | { kind: 'why'; prop: Term }
   | { kind: 'factor'; expr: Term; field: 'Q' | 'R' | 'C' | 'N' | 'Z' }
   | { kind: 'eval'; expr: Term }
@@ -40,7 +41,9 @@ export function parseStatement(line: string): Statement {
       const col = (e as { location: { start: { column: number } } }).location.start.column;
       // A message written by the grammar itself (error(…)): more precise than the generic one.
       if (!(e as { expected?: unknown }).expected) throw new S4MSyntaxError(`${(e as Error).message} (column ${col})`);
-      throw new S4MSyntaxError(`Unrecognized syntax (column ${col}): "${line.slice(col - 1, col + 20)}"`);
+      const rest = line.slice(col - 1, col + 20);
+      if (!rest.trim()) throw new S4MSyntaxError(`Incomplete statement (column ${col}): something is missing at the end`);
+      throw new S4MSyntaxError(`Unrecognized syntax (column ${col}): "${rest}"`);
     }
     throw e;
   }

@@ -16,8 +16,14 @@
  * Only exact solutions are given: when Giac has no exact roots (degree 5…),
  * solve refuses, and approx() gives decimal values.
  */
-import { approximateNumber, exactRoots, factoredOverQ, isRealValue, polynomialIn, roundExact } from '../cas/giac';
+import { approximateNumber, exactRoots, factoredOverQ, fractionOf, isRealValue, polynomialIn, roundExact } from '../cas/giac';
+import { decide as decideExactly } from './deciders';
+import { normalizeRealSet } from './setcompare';
 import { enclose } from './intervals';
+import { boundsOf, solveTrig } from './trig';
+import { boundFromEquation, certifiedRoots, NSolveError, type Root } from './nsolve';
+import { isInfinite, type Interval } from './periodic';
+import { compareByBounds } from './intervals';
 import { realRoots, type IsolatedRoot, type Q } from './realroots';
 import type { Fact, KB, Proof } from './kb';
 import type { Answer } from './prover';
@@ -57,6 +63,9 @@ function hasIrrational(t: Term): boolean {
 /** "≈ ]-∞, -1.618[ ∪ ]0.618, +∞[", for a result with irrational values; null if none, or not real. */
 export async function approximationOf(set: Term): Promise<string | null> {
   if (!hasIrrational(set)) return null;
+  // A family of solutions (2πℤ + π/6, ]π/6, 5π/6[ + 2πℤ) is read better exactly.
+  const family = (t: Term): boolean => t.t === 'op' && (t.op === 'affset' || t.op === 'periodic' || t.args.some(family));
+  if (family(set)) return null;
   try {
     return `≈ ${show(await approximateSet(set, 4))}`;
   } catch {
@@ -177,7 +186,16 @@ async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Ter
   const kind = KINDS[written.op];
   const P = op('sub', written.args[0], written.args[1]);
   void canonical;
-  if (!isPolynomial(P)) throw new SolveError(`solve: only polynomial equations and inequalities are solved for now`);
+  if (!isPolynomial(P)) {
+    // sin, cos, tan of an affine expression in x: solved exactly, on ℝ.
+    if (rank === RANK.R) {
+      const trig = await solveTrig(ctx.kb, written, shown, x);
+      if (trig) return trig;
+    }
+    const rational = await solveRational(ctx, P, kind, shown, X, rank);
+    if (rational) return rational;
+    throw new SolveError(`solve: only polynomial and rational equations and inequalities are solved for now`);
+  }
   const params = [...symbolsOf(P)].filter((s) => s !== x);
   if (kind !== 'eq' && kind !== 'ne' && rank === RANK.C) throw new SolveError(`solve: an inequality needs ${x} ∈ ℝ (there is no order on ℂ)`);
   if (params.length && (kind !== 'eq' || rank < RANK.R)) {
@@ -189,7 +207,8 @@ async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Ter
   const relText: Record<Kind, string> = { eq: '=', ne: '≠', pos: '>', nonneg: '≥', neg: '<', nonpos: '≤' };
   const steps: Proof[] = [];
   // "P ⋈ 0" written out, unless that is already how the user wrote it.
-  const writtenAsP = shown.t === 'op' && shown.args.length === 2 && key(shown.args[1]) === '0' && key(fold(shown.args[0])) === key(poly.expanded);
+  const plainShown = shown.t === 'op' && shown.op === 'not' ? shown.args[0] : shown; // x ≠ 0 is not(x = 0)
+  const writtenAsP = plainShown.t === 'op' && plainShown.args.length === 2 && key(plainShown.args[1]) === '0' && key(fold(plainShown.args[0])) === key(poly.expanded);
   if (!writtenAsP) steps.push(note(`${show(shown)} ⇔ ${show(poly.expanded)} ${relText[kind]} 0`, 'Rearranged: everything on one side'));
   // The roots.
   let roots: Term[] = [];
@@ -281,6 +300,70 @@ async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Ter
       steps.push(note(`${show(inReals)} ∩ ${S} = ${show(set)}`, `The ${rank === RANK.N ? 'natural numbers' : 'integers'} of the solutions in ℝ (bounds rounded exactly)`));
     }
   }
+  return { set, proof: note(`${x} ∈ ${show(set)}`, `Solutions in ${S} of ${show(shown)}`, steps) };
+}
+
+/**
+ * A rational relation A/B ⋈ 0 (once on one fraction): for an equation, A = 0
+ * with B ≠ 0; for an inequality, A·B ⋈ 0 (A/B and A·B have the same sign where
+ * B ≠ 0), the roots of B then taken out. Null if A and B are not polynomials.
+ */
+async function solveRational(ctx: SolveContext, P: Term, kind: Kind, shown: Term, X: Term, rank: number): Promise<Solutions | null> {
+  const x = (X as { name: string }).name;
+  const parts = await fractionOf(P).catch(() => null);
+  if (!parts) return null;
+  const [A, B] = parts;
+  if (!isPolynomial(A) || !isPolynomial(B)) return null;
+  const relText: Record<Kind, string> = { eq: '=', ne: '≠', pos: '>', nonneg: '≥', neg: '<', nonpos: '≤' };
+  const REL: Record<Kind, string> = { eq: 'eq', ne: 'neq', pos: 'gt', nonneg: 'ge', neg: 'lt', nonpos: 'le' };
+  const steps: Proof[] = [];
+  const fraction = symbolsOf(B).has(x) ? op('div', A, B) : A;
+  const oneFraction = `${show(fraction)} ${relText[kind]} 0`;
+  // The numbers with no value: the roots of the denominators as written ((x² - 1)/(x - 1) needs x ≠ 1,
+  // even though it simplifies to x + 1).
+  const denominators: Term[] = [];
+  const collect = (t: Term): void => {
+    if (t.t !== 'op') return;
+    t.args.forEach(collect);
+    if (t.op === 'div' && symbolsOf(t.args[1]).has(x) && !denominators.some((d) => key(d) === key(t.args[1]))) denominators.push(t.args[1]);
+  };
+  collect(P);
+  const poles: Term[] = [];
+  for (const d of denominators) {
+    if (!isPolynomial(d)) return null;
+    const found = await exactRoots(d, x);
+    if (!found) throw new SolveError(`solve: Giac finds no exact root of the denominator ${show(d)}`);
+    for (const r of found) if (!poles.some((p) => key(p) === key(r))) poles.push(r);
+    steps.push(note(`${show(d)} ≠ 0 ⇔ ${x} ∉ ${show(op('finite', ...found))}`, 'A fraction has no value where its denominator is 0'));
+  }
+  // Then on one fraction (or simplified, when the denominator goes away: (x² - 1)/(x - 1) is x + 1 for x ≠ 1).
+  const how = symbolsOf(B).has(x) ? 'On one fraction' : 'Simplified (Giac), where the denominators are not 0';
+  if (oneFraction !== show(shown)) steps.push(note(`${show(shown)} ⇔ ${oneFraction}`, how));
+  const sameSign = kind === 'eq' || kind === 'ne' ? A : op('mul', A, B);
+  const relation = REL[kind] === 'neq' ? op('not', op('eq', sameSign, ZERO)) : op(REL[kind], sameSign, ZERO);
+  const label = kind === 'eq' || kind === 'ne'
+    ? `Rational equation: A/B ${relText[kind]} 0 ⇔ A ${relText[kind]} 0 ∧ B ≠ 0`
+    : `Rational inequality: A/B ${relText[kind]} 0 ⇔ A·B ${relText[kind]} 0 ∧ B ≠ 0`;
+  if (symbolsOf(B).has(x)) steps.push(note(`${oneFraction} ⇔ ${show(sameSign)} ${relText[kind]} 0 ∧ ${show(B)} ≠ 0`, label));
+  const inner = await solveInNumbers(ctx, relation, relation, X, rank);
+  steps.push(...inner.proof.children);
+  // The poles taken out of the solutions.
+  let set = inner.set;
+  if (poles.length) {
+    if (set.t === 'op' && set.op === 'finite') {
+      const kept: Term[] = [];
+      for (const s of set.args) {
+        const pole = await (async () => { for (const p of poles) if ((await ctx.decide(op('eq', s, p))).value === 'True') return true; return false; })();
+        if (!pole) kept.push(s);
+      }
+      set = op('finite', ...kept);
+    } else {
+      const without = op('setminus', set, op('finite', ...poles));
+      const member = (n: Term, S: Term) => decideExactly(op('in', n, S))?.value ?? null;
+      set = normalizeRealSet(without, member as never) ?? without;
+    }
+  }
+  const S = SYMBOL[NAMES[rank]];
   return { set, proof: note(`${x} ∈ ${show(set)}`, `Solutions in ${S} of ${show(shown)}`, steps) };
 }
 
@@ -455,7 +538,7 @@ async function solveNumerically(ctx: SolveContext, prop: Term, shown: Term, x: s
   }
   const kind = KINDS[written.op];
   const P = op('sub', written.args[0], written.args[1]);
-  if (!isPolynomial(P)) throw new SolveError('nsolve: only polynomial equations and inequalities are solved for now');
+  if (!isPolynomial(P)) return solveTranscendental(ctx, prop, written, shown, x, kind, rank, digits);
   const others = [...symbolsOf(P)].filter((s) => s !== x);
   if (others.length) throw new SolveError(`nsolve: the polynomial must have numbers as coefficients (${others.join(', ')} has no value)`);
   const poly = await polynomialIn(P, x);
@@ -577,6 +660,188 @@ async function solveNumerically(ctx: SolveContext, prop: Term, shown: Term, x: s
 
 const ZQ: Q = { p: 0n, q: 1n };
 /** The midpoint of two rationals. */
+/**
+ * nsolve for an equation that is not polynomial: its exact solutions when solve
+ * finds them (approximated), otherwise certified decimal values on a bounded
+ * interval (see nsolve.ts).
+ */
+async function solveTranscendental(ctx: SolveContext, prop: Term, written: Term, shown: Term, x: string, kind: Kind, rank: number, digits: number): Promise<Solutions> {
+  if (rank !== RANK.R) throw new SolveError(`nsolve: beyond polynomials, ${x} must be a real number (ℝ or an interval)`);
+  const [left, right] = (written as Extract<Term, { t: 'op' }>).args;
+  const P = op('sub', left, right);
+  const others = [...symbolsOf(P)].filter((s) => s !== x);
+  if (others.length) throw new SolveError(`nsolve: the equation must have no other object (${others.join(', ')} has no value)`);
+  // 1. Exact solutions, when solve has them: approximated.
+  const exactSolutions = async (): Promise<Term[]> => {
+    const r = await solve(ctx, prop, shown, x, null);
+    return r.set.t === 'op' && r.set.op === 'finite' ? r.set.args : [];
+  };
+  let infinite: Term | null = null;
+  try {
+    const r = await solve(ctx, prop, shown, x, null);
+    // The exact solutions, approximated (a finite set; for an inequality, a set of intervals).
+    if (kind !== 'eq' && !(r.set.t === 'op' && r.set.op === 'periodic') && !hasFamily(r.set)) {
+      const set = await approximateSet(r.set, digits);
+      return { set, proof: { ...r.proof, text: `${x} ∈ ${show(set)}` } };
+    }
+    if (r.set.t === 'op' && r.set.op === 'finite') {
+      const set = await approximateSet(r.set, digits);
+      return { set, proof: { ...r.proof, text: `${x} ∈ ${show(set)}` } };
+    }
+    infinite = r.set;
+  } catch {
+    // not solved exactly: numerically below
+  }
+  // 2. The interval to search: the bounds of x, or a bound the equation gives (x = cos(x): |x| ≤ 1).
+  const J = boundsOf(ctx.kb, x);
+  const fromEquation = boundFromEquation(left, right, x);
+  const bounded = J && !isInfinite(J.lo) && !isInfinite(J.hi);
+  if (!bounded && !fromEquation && infinite) {
+    throw new SolveError(`nsolve: the solutions are infinitely many, ${x} ∈ ${show(infinite)} (from solve); give ${x} a bounded interval to have their decimal values`);
+  }
+  if (!bounded && !fromEquation) {
+    throw new SolveError(`nsolve: give ${x} a bounded interval (Let ${x} ∈ [a, b], or Assume a ≤ ${x} ≤ b): every solution is then found and certified there`);
+  }
+  const outer = (t: Term, side: 'lo' | 'hi'): Q | null => { const i = enclose(t); return i ? (side === 'lo' ? i.lo : i.hi) : null; };
+  let A: Q | null = bounded ? outer(J!.lo, 'lo') : null;
+  let B: Q | null = bounded ? outer(J!.hi, 'hi') : null;
+  let why = bounded ? `the hypotheses on ${x}: ${x} ∈ ${show(op(J!.op, J!.lo, J!.hi))}` : '';
+  if (fromEquation) {
+    if (A === null || cmpQ(fromEquation.A, A) > 0) A = fromEquation.A;
+    if (B === null || cmpQ(fromEquation.B, B) < 0) B = fromEquation.B;
+    why = why ? `${why}, and ${fromEquation.why}` : fromEquation.why;
+  }
+  if (!A || !B) throw new SolveError(`nsolve: the bounds of ${x} could not be computed`);
+  if (cmpQ(A, B) > 0) return { set: op('finite'), proof: note(`${x} ∈ ∅`, `No ${x} satisfies ${why}`) };
+  let result: { values: Term[]; roots: Root[]; steps: Proof[] };
+  try {
+    result = await certifiedRoots(P, x, A, B, digits, {
+      decide: async (p) => { const a = await ctx.decide(p); return a.value === 'True' || a.value === 'False' ? a.value : null; },
+      exact: exactSolutions,
+    });
+  } catch (e) {
+    if (e instanceof NSolveError) throw new SolveError(e.message);
+    throw e;
+  }
+  // The search may go a little beyond irrational or open bounds: each value is checked against them.
+  const values = bounded ? result.values.filter((v) => {
+    const a = compareByBounds(v, J!.lo);
+    const b = compareByBounds(v, J!.hi);
+    const after = a === null || a > 0 || (a === 0 && (J!.op === 'icc' || J!.op === 'ico'));
+    const before = b === null || b < 0 || (b === 0 && (J!.op === 'icc' || J!.op === 'ioc'));
+    return after && before;
+  }) : result.values;
+  const set = op('finite', ...values);
+  const search = note(`search in [${show(fromQ(A))}, ${show(fromQ(B))}]`, `From ${why}`);
+  if (kind === 'eq') {
+    return { set, proof: note(`${x} ∈ ${show(set)}`, `Certified solutions in ℝ of ${show(shown)}, ${digits} significant digit${digits === 1 ? '' : 's'}, with φ(${x}) = ${show(P)}`, [search, ...result.steps]) };
+  }
+  // 4. An inequality: φ keeps its sign between two consecutive roots (continuous, no zero there).
+  return signTableOf(P, x, kind, result.roots, bounded ? J : null, fromEquation !== null && !bounded, search, result.steps, shown, digits);
+}
+
+/**
+ * The solutions of φ ⋈ 0 from the certified roots of φ: the domain (J, or ℝ when
+ * the bound came from the equation alone) is cut at the roots, and φ is
+ * evaluated once in each piece, with enclosures.
+ */
+function signTableOf(phi: Term, x: string, kind: Kind, roots: Root[], J: Interval | null, wholeLine: boolean, search: Proof, steps: Proof[], shown: Term, digits: number): Solutions {
+  type End = { term: Term; at: Q; closed: boolean; root: boolean; infinite?: 1 | -1 };
+  const enc = (t: Term) => enclose(t);
+  const qAdd = (a: Q, b: Q): Q => ({ p: a.p * b.q + b.p * a.q, q: a.q * b.q });
+  const half = (a: Q, b: Q): Q => ({ p: a.p * b.q + b.p * a.q, q: 2n * a.q * b.q });
+  const inf = (s: 1 | -1): End => ({ term: s > 0 ? op('inf') : op('neg', op('inf')), at: { p: 0n, q: 1n }, closed: false, root: false, infinite: s });
+  // The ends of the domain.
+  let first: End;
+  let last: End;
+  if (J && !wholeLine) {
+    const lo = enc(J.lo);
+    const hi = enc(J.hi);
+    if (!lo || !hi) throw new SolveError('nsolve: the bounds of the interval could not be enclosed');
+    first = isInfinite(J.lo) ? inf(-1) : { term: J.lo, at: lo.lo, closed: J.op === 'icc' || J.op === 'ico', root: false };
+    last = isInfinite(J.hi) ? inf(1) : { term: J.hi, at: hi.hi, closed: J.op === 'icc' || J.op === 'ioc', root: false };
+  } else {
+    first = inf(-1);
+    last = inf(1);
+  }
+  // A root at an end of the domain is that end.
+  const inner = roots.filter((r) => !(first.infinite === undefined && cmpQ(r.hi, first.at) <= 0) && !(last.infinite === undefined && cmpQ(r.lo, last.at) >= 0));
+  const atEnd = (end: End) => roots.find((r) => end.infinite === undefined && cmpQ(r.lo, end.at) <= 0 && cmpQ(end.at, r.hi) <= 0) ?? null;
+  const ends: End[] = [first, ...inner.map((r) => ({ term: r.value, at: r.at, closed: true, root: true })), last];
+  const brackets: (Root | null)[] = [atEnd(first), ...inner, atEnd(last)];
+  // One test value strictly inside each piece, and the sign of φ there.
+  const signs: (1 | -1 | null)[] = [];
+  for (let i = 0; i + 1 < ends.length; i++) {
+    const [u, v] = [ends[i], ends[i + 1]];
+    const left = brackets[i]?.hi ?? u.at;
+    const right = brackets[i + 1]?.lo ?? v.at;
+    const test = u.infinite ? qAdd(right, { p: -1n, q: 1n }) : v.infinite ? qAdd(left, { p: 1n, q: 1n }) : half(left, right);
+    if (!u.infinite && !v.infinite && cmpQ(left, right) >= 0) { signs.push(null); continue; } // an empty piece
+    const value = enclose(subst(phi, x, fromQ(test)));
+    const s = !value ? null : value.lo.p > 0n ? 1 : value.hi.p < 0n ? -1 : null;
+    if (s === null) throw new SolveError(`nsolve: the sign of ${show(phi)} could not be computed at ${show(fromQ(test))}`);
+    signs.push(s);
+  }
+  // The pieces kept, and the roots kept (for ≤, ≥, ≠).
+  const wanted = (s: 1 | -1) => (kind === 'pos' || kind === 'nonneg' ? s > 0 : kind === 'neg' || kind === 'nonpos' ? s < 0 : true);
+  const rootKept = kind === 'nonneg' || kind === 'nonpos';
+  const segments: { lo: End; hi: End; loClosed: boolean; hiClosed: boolean }[] = [];
+  for (let i = 0; i + 1 < ends.length; i++) {
+    const s = signs[i];
+    const [u, v] = [ends[i], ends[i + 1]];
+    if (s !== null && wanted(s)) {
+      const loClosed = u.root ? rootKept : u.closed && !atEnd(u) ? true : u.closed && rootKept;
+      const hiClosed = v.root ? rootKept : v.closed && !atEnd(v) ? true : v.closed && rootKept;
+      const prev = segments[segments.length - 1];
+      // Two pieces joined at a root that is kept (a double root of φ ≥ 0).
+      if (prev && prev.hi === u && prev.hiClosed && loClosed) { prev.hi = v; prev.hiClosed = hiClosed; continue; }
+      segments.push({ lo: u, hi: v, loClosed, hiClosed });
+    } else if (rootKept && v.root && i + 2 < ends.length && !(signs[i + 1] !== null && wanted(signs[i + 1]!))) {
+      // A root alone: φ = 0 there, the wrong sign on both sides.
+      segments.push({ lo: v, hi: v, loClosed: true, hiClosed: true });
+    }
+  }
+  const pieces = segments.map((g) => {
+    if (g.lo === g.hi) return op('finite', g.lo.term);
+    const o = g.loClosed ? (g.hiClosed ? 'icc' : 'ico') : g.hiClosed ? 'ioc' : 'ioo';
+    return op(o, g.lo.term, g.hi.term);
+  });
+  let set: Term = pieces.length ? pieces.reduce((a, b) => op('union', a, b)) : op('finite');
+  if (kind === 'ne') {
+    const domain = J && !wholeLine ? op(J.op, J.lo, J.hi) : { t: 'set', name: 'R' } as Term;
+    const zeros = roots.map((r) => r.value);
+    set = zeros.length ? op('setminus', domain, op('finite', ...zeros)) : domain;
+  }
+  const sign = (s: 1 | -1 | null) => (s === null ? '' : s > 0 ? '+' : '−');
+  const table: string[] = [];
+  for (let i = 0; i + 1 < ends.length; i++) {
+    if (signs[i] === null) continue;
+    const [u, v] = [ends[i], ends[i + 1]];
+    const o = (u.closed && !u.root && !atEnd(u) ? '[' : ']') + '' ;
+    const c = v.closed && !v.root && !atEnd(v) ? ']' : '[';
+    table.push(`${o}${show(u.term)}, ${show(v.term)}${c}: ${sign(signs[i])}`);
+    if (v.root || atEnd(v)) table.push(`${show(v.root ? v.term : (atEnd(v) as Root).value)}: 0`);
+  }
+  if (atEnd(first)) table.unshift(`${show((atEnd(first) as Root).value)}: 0`);
+  const relText: Record<Kind, string> = { eq: '=', ne: '≠', pos: '>', nonneg: '≥', neg: '<', nonpos: '≤' };
+  const tableStep = { prop: { t: 'num', p: 0n, q: 1n } as Term, text: `sign of φ: ${table.join(', ')}`, kind: 'decider' as const, label: 'Sign table: φ is continuous and does not vanish between the roots; one test value per interval', children: [] };
+  return {
+    set,
+    proof: { prop: { t: 'num', p: 0n, q: 1n }, text: `${x} ∈ ${show(set)}`, kind: 'decider', label: `Approximate solutions in ℝ of ${show(shown)}, ${digits} significant digit${digits === 1 ? '' : 's'}, with φ(${x}) = ${show(phi)} ${relText[kind]} 0`, children: [search, ...steps, tableStep] },
+  };
+}
+
+
+/** A family of solutions: a lattice or a periodic set (infinitely many pieces). */
+function hasFamily(t: Term): boolean {
+  return t.t === 'op' && (t.op === 'affset' || t.op === 'periodic' || t.args.some(hasFamily));
+}
+
+function cmpQ(a: Q, b: Q): number {
+  const d = a.p * b.q - b.p * a.q;
+  return d < 0n ? -1 : d > 0n ? 1 : 0;
+}
+
 function q2(a: Q, b: Q): Q {
   const p = a.p * b.q + b.p * a.q;
   const d = 2n * a.q * b.q;

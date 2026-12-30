@@ -5,12 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solve4Me notebook</title>
 <link rel="icon" type="image/svg+xml" href="__S4M_ICON__">
+<script>
+  // The theme before the first paint (no flash): the saved choice, else the system's.
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('s4m-theme'); } catch (e) {}
+    var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  })();
+</script>
 <style>/*__S4M_CSS__*/</style>
 </head>
 <body>
 <header>
   <div class="bar">
-    <div class="brand"><img src="__S4M_LOGO__" alt="Solve4Me"><span>notebook · runs locally</span></div>
+    <div class="brand"><img class="logo-light" src="__S4M_LOGO__" alt="Solve4Me"><img class="logo-dark" src="__S4M_LOGO_DARK__" alt="Solve4Me"><span>notebook · runs locally</span></div>
     <button data-act="new-cell" title="Insert a cell below the selected one (B; A inserts above)">New cell</button>
     <button class="primary" data-act="run-all" title="Restart the kernel and run every cell">Run all</button>
     <button data-act="restart" title="Forget every declaration and hypothesis">Restart kernel</button>
@@ -21,6 +30,7 @@
     <button data-act="example">Example</button>
     <button data-act="help">Help</button>
     <span id="kernel-status">Kernel starting…</span>
+    <button id="theme" title="Light or dark theme">☾</button>
   </div>
   <div id="palette"></div>
 </header>
@@ -33,20 +43,25 @@
     <tr><td>Copy</td><td><code>⧉</code> on a result (on hover): that statement and its result · <code>⧉</code> in the cell toolbar: the whole cell, with statement numbers · or select any part of a result and <code>Ctrl+C</code></td></tr>
     <tr><td>Move a cell</td><td>Drag it by its left margin (<code>[1]:</code>), or <code>Ctrl+↑</code> / <code>Ctrl+↓</code> when it is selected</td></tr>
     <tr><td>Declare</td><td><code>Let x ∈ ℝ such that x &gt; 0</code> · <code>Let E ⊆ ℝ</code> · <code>Let G : Set</code> · <code>Let a := 3</code></td></tr>
+    <tr><td>Functions</td><td><code>Let f := ƒ([0, 42[ → ℝ, x ↦ 3x)</code> (sets given; D_f computed) · <code>Let g := ƒ(x ↦ 2x^2)</code> (sets deduced: g goes from ℝ to ℝ₊) · <code>ƒ(x ↦ √x within ℂ → ℂ)</code> (deduced within ℂ) · <code>Let f(x) := 2x + 1</code> · <code>ƒ(x ↦ -x if x &lt; 0, x otherwise)</code> (by pieces) · <code>f(3)</code> · <code>D_f</code>, <code>Im_f</code>, <code>Src_f</code>, <code>Tgt_f</code> (ASCII <code>dom(f)</code>, <code>im(f)</code>, <code>src(f)</code>, <code>tgt(f)</code>) · <code>f ∈ 𝓕_A(ℝ → ℝ) ?</code> (is it a map?) · <code>ƒ([0, 1] → ℝ, f)</code>, <code>f|_[0, 1]</code>, <code>f|_[0, 1] → ℝ₊</code> (restriction, extension) · <code>f([0, 1])</code> (image)</td></tr>
+    <tr><td>More sets</td><td><code>2ℤ</code> · <code>2ℤ + 1</code> · <code>ⅈℝ₊</code> · <code>πℤ + π/2</code> (a·S + b) · <code>{x ∈ ℝ | x^2 &lt; 4}</code> · <code>{z ∈ ℂ | Re(z) &gt; 0}</code> · <code>{n^2 + 1 | n ∈ ℕ}</code> · <code>-π &lt; Im(z) ≤ π</code> · <code>2ℤ ∩ 3ℤ = 6ℤ ?</code> · <code>[0, 1] + [2, 3]</code> (sums a + b) · <code>]π/6, 5π/6[ + 2πℤ</code> (periodic)</td></tr>
     <tr><td>Hypothesis</td><td><code>Assume f is continuous</code></td></tr>
-    <tr><td>Ask</td><td><code>x ∈ ℝ ?</code> · <code>why x ∈ ℝ</code></td></tr>
+    <tr><td>Ask</td><td><code>x ∈ ℝ ?</code> · <code>why x ∈ ℝ</code> · <code>about x</code> (what is known about x: declaration, definition, hypotheses) · <code>about x, all</code> (also its possible values and what the engine deduced)</td></tr>
     <tr><td>Number sets</td><td><code>ℝ₊</code> <code>ℝ*</code> <code>ℝ₊*</code> (ASCII <code>RR+</code> <code>RR*</code> <code>RR+*</code>), likewise for ℕ ℤ ℚ, and <code>ℂ*</code> · intervals <code>[0, +oo[</code> <code>]-oo, 3]</code></td></tr>
-    <tr><td>Sets</td><td><code>ℝ ∖ {1}</code> (also <code>RR - {1}</code> or <code>RR \ {1}</code>) · <code>A ∪ B</code> (<code>union</code>) · <code>A ∩ B</code> (<code>inter</code>)</td></tr>
-    <tr><td>Numbers</td><td>Integers, decimals with a point (<code>2.5</code>), fractions (<code>5/2</code>): all exact, so <code>0.1 + 0.2 = 0.3</code> is true</td></tr>
-    <tr><td>Solve</td><td><code>solve x^2 = 4</code> · <code>solve x^2 > 1</code> · <code>solve x + y = 3 for x</code> · <code>Let S := solve(x^2 = 4)</code> (the unknown must be declared)</td></tr>
-    <tr><td>Solve approximately</td><td><code>nsolve x^5 - x + 1 = 0</code> · <code>nsolve x^5 - x + 1 = 0, 4</code> (significant digits) · <code>nsolve(…)</code> as a value: certified decimals</td></tr>
-    <tr><td>Evaluate</td><td><code>2*a</code> (exact) · functions <code>sqrt √ exp ln sin cos tan abs</code>, absolute value <code>|x|</code>, constants <code>π</code>, <code>ⅇ</code> (Euler's number), <code>ⅈ</code>, with a coefficient as on paper: <code>2π</code>, <code>3ⅇ</code>, <code>√3ⅈ</code></td></tr>
-    <tr><td>Approximate</td><td><code>approx(e)</code>, <code>approx(e, n)</code>: decimal value with n significant digits (10 by default); for a complex number, real part and coefficient of ⅈ separately: <code>approx(√2 + πⅈ, 3)</code> → 1.41 + 3.14ⅈ</td></tr>
-    <tr><td>Round</td><td><code>round(e, n)</code> · <code>floor(e, n)</code> · <code>ceil(e, n)</code>: exact, at the n-th decimal place (0 by default); <code>round</code> rounds half away from zero</td></tr>
+    <tr><td>Sets</td><td><code>ℝ ∖ {1}</code> (ASCII <code>RR \ {1}</code>; <code>-</code> between sets is <code>{a - b}</code>, not the difference) · <code>A ∪ B</code> (<code>union</code>) · <code>A ∩ B</code> (<code>inter</code>)</td></tr>
+    <tr><td>Numbers</td><td>Integers, decimals with a point (<code>2.5</code>), fractions (<code>5/2</code>): all exact, so <code>0.1 + 0.2 = 0.3</code> is true; a decimal stays written as one (<code>0.1 + 0.2</code> → <code>0.3</code>)</td></tr>
+    <tr><td>Limits</td><td><code>lim(sin(x)/x, x → 0)</code> · <code>lim(1/x, x → 0⁺)</code> (ASCII <code>x -&gt; 0+</code>) · <code>lim(x^2, x → +∞)</code> · <code>lim(f, 0⁻)</code>: a limit without a side is the common limit of both sides</td></tr>
+    <tr><td>Derivatives</td><td><code>∂f</code> (also <code>f'</code>, <code>derivative(f)</code>, <code>deriv(f)</code>): the derivative, an application from where f is differentiable · <code>∂f(2)</code> · <code>∂^2f</code> · <code>∂(x^2 + 1)</code> · <code>∂_x(x^2·y)</code> (<code>derivative(g, x)</code>) · <code>D_∂f</code></td></tr>
+    <tr><td>Solve</td><td><code>solve x^2 = 4</code> · <code>solve x^2 > 1</code> · <code>solve x + y = 3 for x</code> · <code>Let S := solve(x^2 = 4)</code> (the unknown must be declared) · <code>solve sin(x) = 1/2</code> · <code>solve 2cos(x) + 1 &lt; 0</code></td></tr>
+    <tr><td>Solve approximately</td><td><code>nsolve x^5 - x + 1 = 0</code> · <code>nsolve x^5 - x + 1 = 0, 4</code> (significant digits) · <code>nsolve(…)</code> as a value: certified decimals · <code>nsolve cos(x) = x</code>, <code>nsolve exp(x) &gt; 3 - x</code> (beyond polynomials: x in a bounded interval)</td></tr>
+    <tr><td>Evaluate</td><td><code>2*a</code> (exact) · functions <code>sqrt √ exp ln sin cos tan abs arcsin arccos arctan</code> (<code>asin acos atan</code>), absolute value <code>|x|</code>, constants <code>π</code>, <code>ⅇ</code> (Euler's number), <code>ⅈ</code>, with a coefficient as on paper: <code>2π</code>, <code>3ⅇ</code>, <code>ⅈ√3</code>; complex results in the form a + bⅈ (<code>1/(1 + ⅈ)</code> → <code>1/2 - ⅈ/2</code>) · <code>x(x + 1)</code> is a product when x is a number</td></tr>
+    <tr><td>Approximate</td><td><code>approx(t)</code>, <code>approx(t, n)</code>: decimal value with n significant digits (10 by default); for a complex number, real part and coefficient of ⅈ separately: <code>approx(√2 + πⅈ, 3)</code> → 1.41 + 3.14ⅈ</td></tr>
+    <tr><td>Round</td><td><code>round(t, n)</code> · <code>floor(t, n)</code> · <code>ceil(t, n)</code>: exact, at the n-th decimal place (0 by default); <code>round</code> rounds half away from zero</td></tr>
     <tr><td>Compute</td><td><code>factor(t^4 - 4) over ℚ</code> (also ℝ, ℂ)</td></tr>
-    <tr><td>ASCII</td><td><code>in notin subseteq subsetneq <code>in notin subset &lt;=lt;= &gt;= != and or not =&gt; forall -&gt; st</code> · <code>NN ZZ QQ RR CC</code> · <code>Pow(E) App(A -&gt; B)</code></td></tr>
+    <tr><td>ASCII</td><td><code>in notin subseteq subsetneq &lt;= &gt;= != and or not =&gt; forall -&gt; st</code> · <code>NN ZZ QQ RR CC</code> · <code>Pow(E) App(A -&gt; B) Fun(A -&gt; B)</code> · <code>fn(A -&gt; B, x |-&gt; g(x))</code> · <code>dom(f)</code></td></tr>
     <tr><td>State</td><td>The kernel keeps everything between cells. <em>Run all</em> restarts it and runs from the top.</td></tr>
   </table>
+  <p class="build">Solve4Me __S4M_VERSION__ · built __S4M_BUILD__</p>
 </section>
 
 <main id="cells"></main>

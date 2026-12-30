@@ -13,6 +13,7 @@ Theorem subset_trans "Transitivity of inclusion" (forward): ∀ A, B, C, A ⊆ B
 
 # ----- Maps
 Theorem image_in_codomain "Image of a map" (forward): ∀ f, A, B, f ∈ 𝓕_A(A → B) ⇒ f(A) ⊆ B
+Theorem map_value "Image of an element by a map": ∀ f, A, B, x, f ∈ 𝓕_A(A → B) ∧ x ∈ A ⇒ f(x) ∈ B
 Theorem bounded_image "Bounded image": ∀ f, A, B, f ∈ 𝓕_A(A → B) ∧ f(A) is bounded ⇒ f is bounded
 
 # ----- Topology of ℝ
@@ -39,3 +40,5 @@ Theorem union_right "Union, right side": ∀ x, A, B, x ∈ B ⇒ x ∈ A ∪ B
 Theorem strict_subset_trans_left "Transitivity of inclusion, strict on the left": ∀ A, B, C, A ⊊ B ∧ B ⊆ C ⇒ A ⊊ C
 Theorem strict_subset_trans_right "Transitivity of inclusion, strict on the right": ∀ A, B, C, A ⊆ B ∧ B ⊊ C ⇒ A ⊊ C
 Theorem setminus_subset "A set difference is a part of the set": ∀ A, B, A ∖ B ⊆ A
+Theorem abs_nonneg_value "Absolute value of a non-negative number": ∀ a, a ≥ 0 ⇒ |a| = a
+Theorem abs_nonpos_value "Absolute value of a non-positive number": ∀ a, a ≤ 0 ⇒ |a| = -a

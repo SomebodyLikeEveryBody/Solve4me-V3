@@ -169,3 +169,59 @@ export function compareSets(a: Term, b: Term, mode: 'eq' | 'subseteq', member: (
     : 'Computation on sets: every element of the first set is in the second, in each part of ℝ cut at the bounds, for each kind of number';
   return { value: true, by: rule };
 }
+
+/**
+ * A subset of ℝ in its simplest form: a union of intervals and of isolated
+ * points, ℝ, ∅, or ℝ minus some points (ℝ*). Computed on the parts of ℝ cut
+ * at the bounds and elements; null if the set is not made of computable parts,
+ * or if it is not a union of intervals (ℤ ∩ [0, 3[ is {0, 1, 2}, but ℚ is not).
+ */
+export function normalizeRealSet(t: Term, member: (x: Num, set: Term) => boolean | null): Term | null {
+  const cuts: Num[] = [];
+  if (!cutsOf(t, cuts)) return null;
+  const all = samples(cuts).filter((s) => !('kind' in s) || s.kind !== 'non-real complex');
+  // One verdict per open part (every kind of number in it must agree) and per cut point.
+  type Piece = { open: true; lo: Num | null; hi: Num | null; inside: boolean } | { open: false; at: Num; inside: boolean };
+  const pieces: Piece[] = [];
+  for (const s of all) {
+    const inside = contains(t, s, member);
+    if (inside === null) return null;
+    if ('point' in s) {
+      pieces.push({ open: false, at: s.point, inside });
+      continue;
+    }
+    const last = pieces[pieces.length - 1];
+    if (last && last.open && last.lo === s.lo && last.hi === s.hi) {
+      if (last.inside !== inside) return null; // ℚ: rationals in, irrationals out
+    } else pieces.push({ open: true, lo: s.lo, hi: s.hi, inside });
+  }
+  const points = pieces.filter((p): p is Extract<Piece, { open: false }> => !p.open);
+  const parts = pieces.filter((p) => p.open);
+  const R: Term = { t: 'set', name: 'R' };
+  if (parts.every((p) => p.inside)) {
+    const out = points.filter((p) => !p.inside).map((p) => p.at);
+    return out.length ? { t: 'op', op: 'setminus', args: [R, { t: 'op', op: 'finite', args: out }] } : R;
+  }
+  // Runs of consecutive pieces that are inside: each one an interval, or an isolated point.
+  const inf = (sign: 1 | -1): Term => (sign > 0 ? { t: 'op', op: 'inf', args: [] } : { t: 'op', op: 'neg', args: [{ t: 'op', op: 'inf', args: [] }] });
+  const out: Term[] = [];
+  const isolated: Term[] = [];
+  let i = 0;
+  while (i < pieces.length) {
+    if (!pieces[i].inside) { i++; continue; }
+    let j = i;
+    while (j + 1 < pieces.length && pieces[j + 1].inside) j++;
+    const first = pieces[i], last = pieces[j];
+    if (i === j && !first.open) isolated.push(first.at);
+    else {
+      const lo: Term = first.open ? (first.lo ?? inf(-1)) : first.at;
+      const hi: Term = last.open ? (last.hi ?? inf(1)) : last.at;
+      const opName = `i${first.open ? 'o' : 'c'}${last.open ? 'o' : 'c'}`;
+      out.push({ t: 'op', op: opName, args: [lo, hi] });
+    }
+    i = j + 1;
+  }
+  if (isolated.length) out.push({ t: 'op', op: 'finite', args: isolated });
+  if (out.length === 0) return { t: 'op', op: 'finite', args: [] };
+  return out.reduce((a, b) => ({ t: 'op', op: 'union', args: [a, b] }));
+}

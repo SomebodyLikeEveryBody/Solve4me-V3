@@ -53,9 +53,15 @@ const css = page.outputFiles.find((f) => f.path.endsWith('.css')).text;
 // 3. A single index.html: classic inline script (ES modules are blocked under file://),
 //    the favicon and the logo as data URLs (assets/, made by scripts/logo.py).
 const dataUrl = (file) => `data:image/svg+xml;base64,${readFileSync(file).toString('base64')}`;
+// The version and the build time (UTC), shown at the bottom of the help: which page is open.
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+const built = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 const html = readFileSync('src/web/index.html', 'utf8')
+  .replace('__S4M_VERSION__', () => version)
+  .replace('__S4M_BUILD__', () => built)
   .replace('__S4M_ICON__', () => dataUrl('assets/icon.svg'))
   .replace('__S4M_LOGO__', () => dataUrl('assets/logo.svg'))
+  .replace('__S4M_LOGO_DARK__', () => dataUrl('assets/logo-dark.svg'))
   .replace('/*__S4M_CSS__*/', () => css)
   .replace('//__S4M_JS__', () => js.replace(/<\/script/gi, '<\\/script'));
 mkdirSync('dist/web', { recursive: true });

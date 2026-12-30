@@ -13,9 +13,15 @@ import { canonical, num, replaceSymbols, symbolsOf, type Term } from './terms';
 export interface Witnesses {
   whenTrue: Map<string, Term>;
   whenFalse: Map<string, Term>;
+  /**
+   * When set, the example is not a value: the map gives an interval where such
+   * a value exists, and this is why (the intermediate value theorem).
+   */
+  someTrue?: string;
+  someFalse?: string;
 }
 
-const REALS = [0n, 1n, -1n, 2n, -2n, 3n, -3n, 10n, -10n].map((n) => num(n)).concat([num(1n, 2n), num(-1n, 2n), num(1n, 3n)]);
+export const REALS = [0n, 1n, -1n, 2n, -2n, 3n, -3n, 10n, -10n].map((n) => num(n)).concat([num(1n, 2n), num(-1n, 2n), num(1n, 3n)]);
 const CANDIDATES: Record<string, Term[]> = {
   N: [0n, 1n, 2n, 3n, 10n].map((n) => num(n)),
   Z: [0n, 1n, -1n, 2n, -2n, 3n, -3n, 10n, -10n].map((n) => num(n)),
@@ -45,6 +51,12 @@ function candidatesFor(set: Term): Term[] | null {
 }
 
 export function findWitnesses(kb: KB, prop: Term): Witnesses | null {
+  const found = searchWitnesses(kb, prop);
+  return found?.whenTrue && found.whenFalse ? { whenTrue: found.whenTrue, whenFalse: found.whenFalse } : null;
+}
+
+/** The examples found among simple numbers, each way: one of them may be missing. Null if none can be tried. */
+export function searchWitnesses(kb: KB, prop: Term): { whenTrue: Map<string, Term> | null; whenFalse: Map<string, Term> | null } | null {
   const isGeneric = (n: string) => kb.symbols.get(n)?.kind === 'generic';
   const involved = new Set([...symbolsOf(prop)].filter(isGeneric));
   if (involved.size === 0) return null;
@@ -91,5 +103,5 @@ export function findWitnesses(kb: KB, prop: Term): Witnesses | null {
     while (i < names.length && ++indices[i] === pools[i].length) indices[i++] = 0;
     if (i === names.length) break;
   }
-  return null;
+  return { whenTrue, whenFalse };
 }

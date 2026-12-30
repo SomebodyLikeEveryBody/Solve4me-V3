@@ -8,8 +8,44 @@
   --false: #b3261e;
   --independent: #9a6400;
   --unknown: #6d6a63;
+  --surface: #fff;                       /* buttons, text areas, toolbars */
+  --result-bg: #f3f1ec;
+  --error-bg: #fbeceb;
+  --header-bg: rgba(251, 250, 247, 0.95);
+  --selected-bg: rgba(47, 93, 138, 0.05);
+  --focus-ring: rgba(47, 93, 138, 0.12);
+  --on-accent: #fff;
+  --shadow: rgba(0, 0, 0, 0.08);
+  color-scheme: light;
   --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
+
+/* Dark theme: Solarized Dark. */
+:root[data-theme="dark"] {
+  --paper: #002b36;
+  --ink: #93a1a1;
+  --muted: #657b83;
+  --line: #0e4a59;
+  --accent: #268bd2;
+  --true: #859900;
+  --false: #dc322f;
+  --independent: #b58900;
+  --unknown: #6c71c4;
+  --surface: #073642;
+  --result-bg: #03313c;                  /* a shade apart from the text areas */
+  --error-bg: #3a1f22;
+  --header-bg: rgba(0, 43, 54, 0.95);
+  --selected-bg: rgba(38, 139, 210, 0.08);
+  --focus-ring: rgba(38, 139, 210, 0.25);
+  --on-accent: #fdf6e3;
+  --shadow: rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+/* The logo for the current theme. */
+.logo-dark { display: none !important; }
+:root[data-theme="dark"] .logo-light { display: none !important; }
+:root[data-theme="dark"] .logo-dark { display: block !important; }
 
 * { box-sizing: border-box; }
 
@@ -24,7 +60,7 @@ header {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: rgba(251, 250, 247, 0.95);
+  background: var(--header-bg);
   backdrop-filter: blur(6px);
   border-bottom: 1px solid var(--line);
   padding: 0.5rem 1.25rem;
@@ -43,12 +79,13 @@ button {
   padding: 0.25rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   cursor: pointer;
 }
 button:hover { border-color: var(--accent); color: var(--accent); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#theme { margin-left: 0.5rem; min-width: 2rem; }
 
 #kernel-status { margin-left: auto; font-size: 0.8rem; color: var(--muted); }
 #kernel-status::before { content: "●"; margin-right: 0.35rem; color: var(--true); }
@@ -60,10 +97,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #palette button { font-family: var(--mono); padding: 0.1rem 0.45rem; min-width: 2rem; }
 
 #help {
-  max-width: 1000px;
-  margin: 1rem auto 0;
+  margin: 1rem 1.25rem 0;
   padding: 0.6rem 1rem;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
   font-size: 0.85rem;
@@ -72,8 +108,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #help table { border-collapse: collapse; width: 100%; }
 #help td { padding: 0.2rem 0.5rem; border-bottom: 1px solid var(--line); }
 #help code { font-family: var(--mono); font-size: 0.8rem; }
+#help .build { margin: 0.6rem 0 0; font-size: 0.75rem; color: var(--muted); text-align: right; }
 
-main { max-width: 1000px; margin: 0 auto; padding: 1rem 1.25rem 40vh; }
+/* The whole width of the window, whatever its size (long proofs, sign tables). */
+main { padding: 1rem 1.25rem 40vh; }
 
 .cell {
   position: relative;
@@ -89,7 +127,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 1rem 1.25rem 40vh; }
 .cell + .cell { margin-top: 0.6rem; }
 
 /* Command mode: the cell is selected (blue bar, as in Jupyter). */
-.cell.selected { border-left-color: var(--accent); background: rgba(47, 93, 138, 0.05); }
+.cell.selected { border-left-color: var(--accent); background: var(--selected-bg); }
 /* Edit mode: the caret is in the cell's text (green bar). */
 .cell.selected.editing { border-left-color: var(--true); background: transparent; }
 .counter {
@@ -98,6 +136,20 @@ main { max-width: 1000px; margin: 0 auto; padding: 1rem 1.25rem 40vh; }
   text-align: right;
 }
 .cell[data-state="running"] .counter { color: var(--independent); }
+.cell[data-state="queued"] .counter { color: var(--muted); }
+/* The spinner of a running cell, in its prompt: [◌]: */
+.spinner {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: s4m-spin 0.8s linear infinite;
+}
+@keyframes s4m-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 /* The prompt is the drag handle. */
 .counter { cursor: grab; user-select: none; }
 .counter:active { cursor: grabbing; }
@@ -111,11 +163,11 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 0.45rem 0.6rem;
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: 13px/1.55 var(--mono);
 }
-textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47, 93, 138, 0.12); }
+textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus-ring); }
 .cell[data-state="error"] textarea { border-left: 3px solid var(--false); }
 
 .output:empty { display: none; }
@@ -130,7 +182,7 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2
   padding: 0 0.4rem;
   font-size: 0.75rem;
   line-height: 1.3rem;
-  background: #fff;
+  background: var(--surface);
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -144,14 +196,14 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2
   font: 12.5px/1.5 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
-  background: #f3f1ec;
+  background: var(--result-bg);
 }
 .result.true { border-left: 3px solid var(--true); }
 .result.false { border-left: 3px solid var(--false); }
 .result.independent { border-left: 3px solid var(--independent); }
 .result.unknown { border-left: 3px solid var(--unknown); }
 .result.echo { background: transparent; color: var(--muted); padding-top: 0.1rem; padding-bottom: 0.1rem; }
-.result.error { background: #fbeceb; color: var(--false); }
+.result.error { background: var(--error-bg); color: var(--false); }
 
 /* Cell toolbar: a small horizontal bar on the top right corner, on hover or when the cell is selected. */
 .tools {
@@ -162,10 +214,10 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2
   display: flex;
   gap: 0.15rem;
   padding: 0.1rem;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px var(--shadow);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s;
