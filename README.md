@@ -5,9 +5,11 @@
   </picture>
 </p>
 
-# Solve4Me — feasibility prototype
+# Solve4Me — What is it ?
 
-A console that handles **generic** mathematical objects, reasons with a **theorem base** and answers **True / False / Independent / Unknown**, with a justification for each answer. This prototype validates the architecture; it is not the product yet.
+A console that handles **generic** mathematical objects, reasons with a **theorem base** and answers **True / False / Independent / Unknown**, with a justification for each answer. This prototype validates the architecture.
+
+→ [Try it here !](https://somebodylikeeverybody.github.io/Solve4me-V3/)
 
 ## Running it
 
