@@ -307,8 +307,18 @@ export abstract class EngineCore {
   protected numberProducts(t: Term): Term {
     if (t.t !== 'op') return t;
     const args = t.args.map((a) => this.numberProducts(a));
+    // 2 (x + 1), with a space: a number before parentheses multiplies too.
+    if (t.op === 'apply' && args.length === 2 && args[0].t === 'num') return op('mul', args[0], args[1]);
     if (t.op === 'apply' && args.length === 2 && args[0].t === 'sym' && this.isNumberObject(args[0].name)) {
       return op('mul', args[0], args[1]);
+    }
+    // A space between two objects: their product, refused between two functions or two sets.
+    if (t.op === 'jmul') {
+      const [a, b] = args;
+      const fn = (u: Term) => isLambda(u) || (u.t === 'sym' && !!this.kb.symbols.get(u.name)?.value && isLambda(this.kb.symbols.get(u.name)!.value!));
+      if (fn(a) && fn(b)) throw new S4MError(`${show(a)} ${show(b)}: two functions side by side have no meaning yet (the composition will be written ∘); for the product of their values, write ${show(a)}(x)·${show(b)}(x)`);
+      if (this.isSet(a) && this.isSet(b)) throw new S4MError(`${show(a)} ${show(b)}: two sets side by side have no meaning (there is no Cartesian product yet); write ${show(a)} ∩ ${show(b)}, ${show(a)} ∪ ${show(b)} or ${show(a)} + ${show(b)}`);
+      return op('mul', a, b);
     }
     return { ...t, args };
   }

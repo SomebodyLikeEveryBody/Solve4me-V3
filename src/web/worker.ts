@@ -41,7 +41,7 @@ async function run(lines: string[]): Promise<StatementResult[]> {
     const before = engine.executed;
     try {
       const output = await engine.run(line);
-      if (engine.executed > before) results.push({ n: engine.executed, line, output, error: null }); // not a comment
+      if (engine.executed > before) results.push({ n: engine.executed, line, output, error: null, ...(engine.lastTable ? { table: engine.lastTable } : {}), ...(engine.lastGraph ? { graph: engine.lastGraph } : {}) }); // not a comment
     } catch (e) {
       const known = e instanceof S4MError || e instanceof S4MSyntaxError;
       // A syntax error is not counted as a statement: no number.

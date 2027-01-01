@@ -246,7 +246,7 @@ async function multipleRoot(phi: Term, higher: Term[], x: string, a: Q, b: Q, ex
  */
 export function boundFromEquation(left: Term, right: Term, x: string): { A: Q; B: Q; why: string } | null {
   const isX = (t: Term) => t.t === 'sym' && t.name === x;
-  const g = isX(left) ? right : isX(right) ? left : null;
+  const g = isX(left) ? right : isX(right) ? left : isolated(op('sub', left, right), x);
   if (!g) return null;
   const range = (t: Term): Interval | null => {
     if (t.t === 'num' || (t.t === 'op' && (t.op === 'pi' || t.op === 'euler'))) return enclose(t);
@@ -264,6 +264,13 @@ export function boundFromEquation(left: Term, right: Term, x: string): { A: Q; B
       case 'sub': return { lo: sub(u.lo, v.hi), hi: sub(u.hi, v.lo) };
       case 'neg': return { lo: q(-u.hi.p, u.hi.q), hi: q(-u.lo.p, u.lo.q) };
       case 'mul': return { lo: lo(prods(u, v)), hi: hi(prods(u, v)) };
+      case 'div': {
+        // By an interval that does not contain 0: times [1/b, 1/a].
+        if (!(v.lo.p > 0n || v.hi.p < 0n)) return null;
+        const inv = (a: Q): Q => (a.p < 0n ? q(-a.q, -a.p) : q(a.q, a.p));
+        const w: Interval = { lo: inv(v.hi), hi: inv(v.lo) };
+        return { lo: lo(prods(u, w)), hi: hi(prods(u, w)) };
+      }
     }
     return null;
   };
@@ -273,6 +280,50 @@ export function boundFromEquation(left: Term, right: Term, x: string): { A: Q; B
   const floorQ = (a: Q) => q(a.p >= 0n ? a.p / a.q : -((-a.p + a.q - 1n) / a.q));
   const ceilQ = (a: Q) => q(-floorQ(q(-a.p, a.q)).p);
   return { A: floorQ(r.lo), B: ceilQ(r.hi), why: `${x} = ${show(g)}, and ${show(g)} lies in [${show(qTerm(floorQ(r.lo)))}, ${show(qTerm(ceilQ(r.hi)))}]` };
+}
+
+/**
+ * x alone, from φ = c·x + h = 0 with c a nonzero rational and x nowhere else
+ * but inside h's functions (x + cos(x) = 0: x = -cos(x)); null otherwise.
+ */
+function isolated(phi: Term, x: string): Term | null {
+  const terms: { t: Term; sign: 1 | -1 }[] = [];
+  const split = (t: Term, sign: 1 | -1) => {
+    if (t.t === 'op' && t.op === 'add') { split(t.args[0], sign); split(t.args[1], sign); return; }
+    if (t.t === 'op' && t.op === 'sub') { split(t.args[0], sign); split(t.args[1], sign === 1 ? -1 : 1); return; }
+    if (t.t === 'op' && t.op === 'neg') { split(t.args[0], sign === 1 ? -1 : 1); return; }
+    terms.push({ t, sign });
+  };
+  split(phi, 1);
+  let c: Q = q(0n);
+  const rest: Term[] = [];
+  for (const { t, sign } of terms) {
+    const k = t.t === 'sym' && t.name === x ? q(1n)
+      : t.t === 'op' && t.op === 'mul' && t.args[0].t === 'num' && t.args[1].t === 'sym' && t.args[1].name === x ? q(t.args[0].p, t.args[0].q)
+      : null;
+    if (k) c = add(c, sign > 0 ? k : q(-k.p, k.q));
+    else rest.push(sign > 0 ? t : op('neg', t));
+  }
+  if (c.p === 0n || !rest.length) return null;
+  // x = (-1/c)·h, written term by term: x + cos(x) = 0 gives x = -cos(x), 2x - sin(x) = 1 gives x = sin(x)/2 + 1/2.
+  const k = q(-c.q * (c.p < 0n ? -1n : 1n), c.p < 0n ? -c.p : c.p); // -1/c
+  let constant: Q = q(0n);
+  const parts: { t: Term; negative: boolean }[] = [];
+  for (const r of rest) {
+    const negated = r.t === 'op' && r.op === 'neg';
+    const t = negated ? (r as Extract<Term, { t: 'op' }>).args[0] : r;
+    const factor = negated ? q(-k.p, k.q) : k;
+    if (t.t === 'num') { if (t.p !== 0n) constant = add(constant, mul(factor, q(t.p, t.q))); continue; }
+    const negative = factor.p < 0n;
+    const size = q(negative ? -factor.p : factor.p, factor.q);
+    const one = size.p === size.q;
+    parts.push({ t: one ? t : size.p === 1n ? op('div', t, qTerm(q(size.q))) : op('mul', qTerm(size), t), negative });
+  }
+  if (!parts.length) return null;
+  let g: Term = parts[0].negative ? op('neg', parts[0].t) : parts[0].t;
+  for (const p of parts.slice(1)) g = op(p.negative ? 'sub' : 'add', g, p.t);
+  if (constant.p !== 0n) g = op(constant.p < 0n ? 'sub' : 'add', g, qTerm(q(constant.p < 0n ? -constant.p : constant.p, constant.q)));
+  return g;
 }
 
 export const qOf = (t: Term): Q | null => {

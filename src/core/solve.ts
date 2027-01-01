@@ -150,6 +150,112 @@ export async function solve(ctx: SolveContext, prop: Term, shown: Term, x: strin
   return solveInNumbers(ctx, prop, shown, X, rank);
 }
 
+/**
+ * An equation reduced to a simpler one, on ℝ: c·g(u) + d = e with c, d, e constant
+ * becomes g(u) = (e - d)/c, then ln(u) = k ⇔ u = ⅇ^k, exp(u) = k ⇔ u = ln(k)
+ * (none if k ≤ 0), √u = k ⇔ u = k² (none if k < 0); a product equal to 0 loses
+ * its factors that never vanish (exp, a nonzero number) and is split into its
+ * factors. The simpler equation is solved again. Null when none applies.
+ */
+async function solveByInverse(ctx: SolveContext, left: Term, right: Term, shown: Term, x: string): Promise<Solutions | null> {
+  const has = (t: Term) => symbolsOf(t).has(x);
+  let [l, r] = has(left) ? [left, right] : [right, left];
+  if (has(r) || !has(l)) return null;
+  const steps: Proof[] = [];
+  const rewrite = (to: Term, label: string) => {
+    steps.push(note(`${show(l)} = ${show(r)} ⇔ ${show(to)}`, label));
+  };
+  // c·g + d = e: g = (e - d)/c.
+  for (let k = 0; k < 8; k++) {
+    if (l.t !== 'op') break;
+    const [a, b] = l.args;
+    if ((l.op === 'add' || l.op === 'sub') && !has(b)) { const nr = fold(op(l.op === 'add' ? 'sub' : 'add', r, b)); rewrite(op('eq', a, nr), 'Rearranged'); [l, r] = [a, nr]; continue; }
+    if (l.op === 'add' && !has(a)) { const nr = fold(op('sub', r, a)); rewrite(op('eq', b, nr), 'Rearranged'); [l, r] = [b, nr]; continue; }
+    if (l.op === 'sub' && !has(a)) { const nr = fold(op('sub', a, r)); rewrite(op('eq', b, nr), 'Rearranged'); [l, r] = [b, nr]; continue; }
+    if (l.op === 'neg') { const nr = fold(op('neg', r)); rewrite(op('eq', a, nr), 'Rearranged'); [l, r] = [a, nr]; continue; }
+    if ((l.op === 'mul' || l.op === 'jmul') && !has(a) && a.t === 'num' && a.p !== 0n) { const nr = fold(op('div', r, a)); rewrite(op('eq', b, nr), 'Both sides divided by a nonzero number'); [l, r] = [b, nr]; continue; }
+    if (l.op === 'div' && !has(b) && b.t === 'num' && b.p !== 0n) { const nr = fold(op('mul', r, b)); rewrite(op('eq', a, nr), 'Both sides multiplied by a nonzero number'); [l, r] = [a, nr]; continue; }
+    break;
+  }
+  const again = async (eq: Term, label: string): Promise<Solutions> => {
+    rewrite(eq, label);
+    const [el, er] = (eq as Extract<Term, { t: 'op' }>).args;
+    const inner = (await solveByInverse(ctx, el, er, eq, x)) ?? (await solve(ctx, eq, eq, x, null));
+    return { set: inner.set, proof: note(`${x} ∈ ${show(inner.set)}`, `Solutions in ℝ of ${show(shown)}`, [...steps, inner.proof]) };
+  };
+  const none = (why: string): Solutions => {
+    steps.push(note(`${show(l)} = ${show(r)} has no solution`, why));
+    return { set: op('finite'), proof: note(`${x} ∈ ∅`, `Solutions in ℝ of ${show(shown)}`, steps) };
+  };
+  // x alone: its value (a closed number such as ⅇ^(1/2) or ln(3)/2), ⅇ^0, ln(1)… written simply.
+  if (l.t === 'sym' && l.name === x) {
+    r = tidy(r);
+    return { set: op('finite', r), proof: note(`${x} ∈ {${show(r)}}`, `Solutions in ℝ of ${show(shown)}`, steps) };
+  }
+  if (l.t !== 'op') return null;
+  const sign = async (t: Term): Promise<number | null> => {
+    const c = compareByBounds(t, { t: 'num', p: 0n, q: 1n });
+    if (c !== null) return c;
+    if (t.t === 'num') return t.p === 0n ? 0 : t.p > 0n ? 1 : -1;
+    return null;
+  };
+  const u = l.args[0];
+  if (l.op === 'fn:ln') return again(op('eq', u, fold(op('pow', op('euler'), r))), 'Inverse of ln: ln(u) = k ⇔ u = ⅇ^k');
+  if (l.op === 'fn:exp' || (l.op === 'pow' && l.args[0].t === 'op' && l.args[0].op === 'euler')) {
+    const v = l.op === 'fn:exp' ? u : l.args[1];
+    const s = await sign(r);
+    if (s === null) return null;
+    if (s <= 0) return none(`ⅇ^u > 0 for every u, and ${show(r)} ≤ 0`);
+    return again(op('eq', v, fold(op('fn:ln', r))), 'Inverse of exp: ⅇ^u = k ⇔ u = ln(k), for k > 0');
+  }
+  if (l.op === 'fn:sqrt') {
+    const s = await sign(r);
+    if (s === null) return null;
+    if (s < 0) return none(`√u ≥ 0, and ${show(r)} < 0`);
+    return again(op('eq', u, fold(op('pow', r, { t: 'num', p: 2n, q: 1n }))), 'Inverse of √: √u = k ⇔ u = k², for k ≥ 0');
+  }
+  // A product equal to 0: its factors that never vanish set aside, each other factor equal to 0.
+  if ((l.op === 'mul' || l.op === 'jmul') && r.t === 'num' && r.p === 0n) {
+    const factors: Term[] = [];
+    const flat = (t: Term) => { if (t.t === 'op' && (t.op === 'mul' || t.op === 'jmul')) t.args.forEach(flat); else factors.push(t); };
+    flat(l);
+    const never = (t: Term) => !has(t) ? t.t === 'num' && t.p !== 0n : (t.t === 'op' && (t.op === 'fn:exp' || (t.op === 'pow' && t.args[0].t === 'op' && t.args[0].op === 'euler')));
+    const kept = factors.filter((f) => !never(f));
+    if (kept.length === factors.length || kept.some((f) => !has(f))) return null;
+    const dropped = factors.filter(never);
+    steps.push(note(`${show(l)} = 0 ⇔ ${kept.map((f) => `${show(f)} = 0`).join(' ∨ ')}`, `Zero product rule; ${dropped.map(show).join(', ')} ${dropped.length > 1 ? 'do' : 'does'} not vanish`));
+    let set: Term = op('finite');
+    const children: Proof[] = [];
+    for (const f of kept) {
+      const inner = await solve(ctx, op('eq', f, { t: 'num', p: 0n, q: 1n }), op('eq', f, { t: 'num', p: 0n, q: 1n }), x, null);
+      children.push(inner.proof);
+      const both = [set, inner.set];
+      set = both.every((t) => t.t === 'op' && t.op === 'finite')
+        ? op('finite', ...both.flatMap((t) => (t as Extract<Term, { t: 'op' }>).args).filter((e, i, all) => all.findIndex((g) => key(g) === key(e)) === i))
+        : op('union', set, inner.set);
+    }
+    return { set, proof: note(`${x} ∈ ${show(set)}`, `Solutions in ℝ of ${show(shown)}`, [...steps, ...children]) };
+  }
+  return null;
+}
+
+/** ⅇ^0 = 1, ⅇ^1 = ⅇ, ln(1) = 0, ln(ⅇ) = 1, inside a number. */
+function tidy(t: Term): Term {
+  if (t.t !== 'op') return t;
+  const args = t.args.map(tidy);
+  const u = fold({ ...t, args });
+  if (u.t !== 'op') return u;
+  const [a, b] = u.args;
+  if (u.op === 'pow' && a.t === 'op' && a.op === 'euler' && b.t === 'num') {
+    if (b.p === 0n) return { t: 'num', p: 1n, q: 1n };
+    if (b.p === b.q) return a;
+  }
+  if (u.op === 'fn:ln' && a.t === 'num' && a.p === 1n && a.q === 1n) return { t: 'num', p: 0n, q: 1n };
+  if (u.op === 'fn:ln' && a.t === 'op' && a.op === 'euler') return { t: 'num', p: 1n, q: 1n };
+  if (u.op === 'fn:ln' && a.t === 'op' && a.op === 'pow' && a.args[0].t === 'op' && a.args[0].op === 'euler') return a.args[1];
+  return u;
+}
+
 function hasFiniteDomain(ctx: SolveContext, x: string): boolean {
   return [...ctx.kb.facts.values()].some((f) => f.prop.t === 'op' && f.prop.op === 'in' && key(f.prop.args[0]) === x
     && f.prop.args[1].t === 'op' && f.prop.args[1].op === 'finite');
@@ -194,7 +300,11 @@ async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Ter
     }
     const rational = await solveRational(ctx, P, kind, shown, X, rank);
     if (rational) return rational;
-    throw new SolveError(`solve: only polynomial and rational equations and inequalities are solved for now`);
+    if (kind === 'eq' && rank === RANK.R) {
+      const inverse = await solveByInverse(ctx, written.args[0], written.args[1], shown, x);
+      if (inverse) return inverse;
+    }
+    throw new SolveError(`solve: only polynomial and rational equations and inequalities are solved exactly for now; nsolve ${show(shown)} gives certified decimal solutions`);
   }
   const params = [...symbolsOf(P)].filter((s) => s !== x);
   if (kind !== 'eq' && kind !== 'ne' && rank === RANK.C) throw new SolveError(`solve: an inequality needs ${x} ∈ ℝ (there is no order on ℂ)`);
@@ -668,7 +778,8 @@ const ZQ: Q = { p: 0n, q: 1n };
 async function solveTranscendental(ctx: SolveContext, prop: Term, written: Term, shown: Term, x: string, kind: Kind, rank: number, digits: number): Promise<Solutions> {
   if (rank !== RANK.R) throw new SolveError(`nsolve: beyond polynomials, ${x} must be a real number (ℝ or an interval)`);
   const [left, right] = (written as Extract<Term, { t: 'op' }>).args;
-  const P = op('sub', left, right);
+  // φ = left - right, or left itself for … = 0.
+  const P = right.t === 'num' && right.p === 0n ? left : op('sub', left, right);
   const others = [...symbolsOf(P)].filter((s) => s !== x);
   if (others.length) throw new SolveError(`nsolve: the equation must have no other object (${others.join(', ')} has no value)`);
   // 1. Exact solutions, when solve has them: approximated.

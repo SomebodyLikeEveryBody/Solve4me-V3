@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-# Solve4Me — What is it ?
+# Solve4Me — feasibility prototype
 
 A console that handles **generic** mathematical objects, reasons with a **theorem base** and answers **True / False / Independent / Unknown**, with a justification for each answer. This prototype validates the architecture.
 
@@ -71,6 +71,7 @@ Requires Node 18 or later. Giac (computer algebra, WebAssembly) is only loaded t
 | `Re(z)`, `Im(z)` | same | real part, imaginary part |
 | `a < b ≤ c` | same | a chain: `a < b ∧ b ≤ c` |
 | `2x`, `3x^2`, `2(x + 1)` | same | a number written right before what it multiplies |
+| `2 cos(x)`, `π cos(x)`, `a b`, `1/2 x^2` | same | a space between two factors is a product, read like `·` from left to right: `1/2 x` is `(1/2)·x`, while `1/2x`, glued, is `1/(2·x)`; `ab` is a name, `x -y` a subtraction. Refused: two numbers (`2 3`), two functions (`f g`: the composition will be `∘`), two sets (`ℝ ℤ`), and `cos x` (write `cos(x)`) |
 | `ℝ₊`, `ℝ*`, `ℝ₊*` (also for ℕ, ℤ, ℚ; `ℂ*`) | `RR+`, `RR*`, `RR+*` | non-negative, non-zero, positive elements: `ℝ₊ = [0, +∞[`, `ℝ* = ℝ ∖ {0}`, `ℝ₊* = ]0, +∞[`, `ℤ₊ = ℤ ∩ [0, +∞[`, `ℕ₊ = ℕ`. `ℂ₊` does not exist (no order on ℂ). In ASCII the mark is read as such only when no operand follows (`RR + 1` is an addition, refused) |
 | `∅`, `+∞`, `-∞`, `ⅈ` | `oo`, `+oo`, `-oo` | empty set, infinity (interval bounds: `[0, +∞[`, `]-∞, 3]`), imaginary unit (`i` stays free for the user's objects) |
 | `solve P`, `solve P for x`, `solve(P)` | | solutions of an equation or inequality, see below |
@@ -102,6 +103,8 @@ src/core/solve.ts      solve and nsolve: solutions among the values the unknown 
 src/core/trig.ts       trigonometric equations and inequalities, solved exactly
 src/core/nsolve.ts     nsolve beyond polynomials: certified roots by interval arithmetic and derivatives
 src/core/periodic.ts   sums of sets (A + B), periodic sets I + pℤ, numbers r + s·π
+src/core/variations-table.ts   a table of variations as data, and as text for the console
+src/core/plot.ts       graphs: the rule evaluated in floating point, sampling, the window in y
 src/core/limits.ts     limits by rules (continuity, operations, indeterminate forms), then Giac
 src/core/realroots.ts  real roots isolated and rounded exactly (Sturm's theorem, rational arithmetic)
 src/core/lattice.ts    sets of integers (a·ℤ + b) compared by their residues
@@ -109,11 +112,12 @@ src/core/functions.ts  rules x ↦ g(x): parts, conditions of definition, images
 src/core/prover.ts     forward chaining ("forward" rules), backward chaining,
                        contradictions, four-valued decision
 src/core/witness.ts    search for two examples (→ Independent)
-src/core/engine*.ts    the engine, in five layers, each class extending the one before:
+src/core/engine*.ts    the engine, in six layers, each class extending the one before:
                        engine-core.ts (context, definitions, operators, domains, roundings),
                        engine-sets.ts (a·S + b, lattices, sets in comprehension, images {g(n) | n ∈ S}),
                        engine-functions.ts (ƒ(…): D_f, Im_f, pieces, restrictions, equality),
-                       engine-analysis.ts (lim, ∂), engine.ts (statements, questions, factoring; the Engine class);
+                       engine-analysis.ts (lim, ∂), engine-variations.ts (tables of variations, monotonicity, max, min),
+                       engine.ts (statements, questions, factoring; the Engine class);
                        engine-helpers.ts (proofs as text, term shapes), errors.ts (S4MError)
 src/core/setup.ts      engine with the standard theorem base loaded
 src/cas/giac.ts        Giac: translation, factorisation per field
@@ -138,6 +142,7 @@ Only `src/cli/` and `src/cas/giac-node.ts` depend on Node; the notebook reuses t
 - **Execution model.** As in Jupyter, cells run in the order you run them and the kernel keeps the state. *Run all* restarts the kernel and runs every cell from the top. Unlike Jupyter, it does not stop at a failing cell: a failed statement leaves the context untouched, so later cells are unaffected.
 - **Statement numbers.** Every statement run gets a number, counted from the kernel start, and shown in grey in front of its result; the cell's prompt shows the range, e.g. `[1-2]:`. Messages refer to these numbers: `y ≠ 1 from statement 1`, `[hypothesis, statement 3]`. Running a cell again gives its statements new numbers, while facts keep the number of the statement that created them. Comments and empty lines are not numbered. The interactive console shows the next number in its prompt (`[3] s4m>`); a script run with `node dist/s4m.cjs file.s4m` refers to the lines of the file instead (`from line 4`).
 - **Copying.** Hovering a result shows a `⧉` button that copies the statement and its result, with its number (`[3] why a = b` then the answer, indented); `⧉` in the cell toolbar, or `Ctrl+C` when the cell is selected (blue bar), copies the whole cell the same way, comments and blank lines included. Any part of a result can also be selected and copied with `Ctrl+C`.
+- **Wide results.** A result wider than the page (a long table of variations, a long number) gets a horizontal scrollbar of its own; the page keeps its width.
 - **Saving.** The notebook is autosaved in the browser (localStorage); *Save* / *Open* use a `.s4m.json` file.
 - **Online.** The notebook is published on GitHub Pages by `.github/workflows/pages.yml`: at every push to `main`, GitHub installs the exact dependencies (`npm ci`), builds and runs the whole test suite (`node scripts/build.mjs --test`), and publishes `dist/web/` only if every test passes. `dist/` is never committed, so the page online is always built from the sources of the commit. To turn it on once: *Settings → Pages → Source: GitHub Actions*. The page works the same over `https://` as from a file.
 - **Version.** The bottom of the help shows the version and the time of the build (`Solve4Me 0.1.0 · built 2026-12-30 12:42 UTC`): a quick way to check that the browser is not showing an old page from its cache (`Ctrl+Shift+R` reloads it).
@@ -196,11 +201,37 @@ Before any of this, the question goes through the same **domain checks** as an e
   (with `x ∈ ℤ`, it is `{20}`). When a hypothesis on `x` cannot be used (`cos(x) > 0`, `x·y > 1`), or another object eliminated is an integer, the set is only an enclosure, and the line says so: `Possible values: within ]1, +∞[, not taken into account: cos(x) > 0`.
 - **Deduced**: the facts deduced about `x`, with their justification (a hypothesis written another way, `-y < 0` for `y > 0`, is left out).
 
+For a function, `about f` gives its definition, `D_f`, `Im_f` (`not computed` when it is not), and `Src_f`, `Tgt_f` when they say more. `about f, all` adds its **study**, with its table of variations on Src_f (drawn in the notebook, its justification folded; `variations f` gives the justification in the console too), and never fails: what cannot be computed is said so.
+
+```
+s4m> Let q(x) := 1/(1 + x^2)
+s4m> about q, all
+q := ƒ(ℝ → ]0, 1], x ↦ 1/(1 + x^2))   [definition, statement 1]
+D_q = ℝ
+Im_q = ]0, 1]
+Even: q(-x) = q(x) for every x ∈ D_q   [D_q is symmetric about 0, and q(-x) - q(x) simplifies to 0 (Giac)]
+Differentiable on ℝ   [∂q]
+x     | -∞       0       +∞
+∂q(x) |      +   0   −
+      |          1
+q     |      ↗       ↘
+      | 0                0
+Variations: increasing on ]-∞, 0], decreasing on ℝ₊
+Local maximum 1 at x = 0.
+Maximum 1, at x = 0: q is bounded above by 1.
+No minimum: inf Im_q = 0 is not reached (q → 0 at -∞ and at +∞); q is bounded below by 0.
+Bounded: 0 < q(x) ≤ 1 for every x ∈ D_q.
+```
+
+`f is bounded ?`, `f is bounded above ?`, `f is bounded below ?` (with `on I` for f on a part of Src_f) are decided by the table: True with the best bounds, `0 < q(x) ≤ 1 for every x ∈ D_q`, False with the infinite limit. `f is periodic ?` is True with a period found and proved as for the tables (`w is 2·π-periodic` for `sin(2x) + cos(3x)`), False when the start set is bounded on a side or when f has a limit at ±∞ without being constant, Unknown otherwise. `f is continuous ?` and `f is differentiable ?` (also `on I`) ask it on all of the start set (or of I): False at a point of it where f is not defined (`fn(ℝ → ℝ, x ↦ 1/x)`: not at 0), not differentiable (from ∂f) or jumps (from the limits of its table: `j(1) = -1, limits 1 on the left and -1 on the right`). For a function only declared (`f ∈ 𝓕_A(A → B)`), `f is continuous` stays a property for the theorems. `f is injective ?` (strictly monotone on each interval of the table, with images that do not meet; False with two points of the same image, `p(-1) = p(1) = 1`, or a period), `f is surjective ?` (Im_f against Tgt_f: `-1 ∈ Tgt_p = ℝ but -1 ∉ Im_p = ℝ₊`; a deduced arrival set is the image) and `f is bijective ?`; `f is monotonic on I ?` and `f is constant on I ?`; `f is continuous at a ?` (the limits on the sides in D_f against f(a)) and `f is differentiable at a ?` (with ∂f(a), or the reason from ∂f: `the rate has different limits: -1 on the left, 1 on the right`). `f is even ?` and `f is odd ?` are questions too, decided the same way (False with a number where it fails, `g(-2) = -6 ≠ g(2) = 6`, or a domain that is not symmetric; for a rule by pieces, f is compared with x ↦ f(-x) and with x ↦ -f(-x) as two functions by pieces are, piece against piece). The parity is proved by Giac on a domain symmetric about 0, or refuted by a number (`f(-1) = 3, while f(1) = -1`); the bounds are the best ones (sup and inf of the image), with `<` where they are not reached. When `Im_f` was not computed at the definition, the table gives it (`[from the table of variations]`).
+
 ### Solving an equation or an inequality
 
 `solve P` gives the solutions of P in its unknown, among the values the unknown can take; the unknown must be declared. With several objects, `for` says which one is the unknown: `solve x + y = 3 for x` gives `x ∈ {-y + 3}`.
 
 An expression alone, `solve x^2 - 4` or `solve((x^2 - 1)/(x - 1))`, stands for `… = 0`: its zeros, as in Giac (`nsolve` likewise).
+
+**Equations with ln, exp, √** on ℝ are solved by inverting them, once the constants are moved: `2ln(x) - 1 = 0` gives `ln(x) = 1/2`, then `x = ⅇ^(1/2)` (`ln(u) = k ⇔ u = ⅇ^k`); `exp(u) = k ⇔ u = ln(k)` for k > 0 (no solution for k ≤ 0); `√u = k ⇔ u = k²` for k ≥ 0. A product equal to 0 loses its factors that never vanish (`exp(…)`, a nonzero number) and is split into the others: `x·exp(x) = 0` gives `{0}`.
 
 **Rational equations and inequalities** (`1/x = 42`, `(x - 1)/(x + 2) ≥ 0`): the denominators as written must not be 0, their roots are taken out (`(x² - 1)/(x - 1) = 0` gives `{-1}`, not `{-1, 1}`); then, on one fraction `A/B ⋈ 0`, an equation is `A ⋈ 0 ∧ B ≠ 0` and an inequality `A·B ⋈ 0 ∧ B ≠ 0` (same sign where `B ≠ 0`), solved as a polynomial.
 
@@ -242,7 +273,7 @@ x ∈ (2πℤ + π/6) ∪ (2πℤ + 5·π/6)   [Solutions in ℝ of sin(x) = 1/2
 
 `nsolve P`, `nsolve P, n` (and `nsolve(P, n)` as a value) give certified decimal solutions with `n` significant digits (10 by default), on ℝ, ℚ, ℤ, ℕ or a finite set. The real roots of the polynomial are counted by Sturm's theorem and isolated by halving intervals, all in exact rational arithmetic (no floating point, no Giac); each root is then rounded once both ends of an interval holding it round to the same decimal, so every digit given is right. Inequalities use the same sign table as `solve`, on these roots. Like `approx`, the result is a set of exact decimals, another set than the exact one: `nsolve x^5 - x + 1 = 0` gives `x ∈ {-1.167303978}`. `nsolve` works when exact solutions exist too (`nsolve x^2 = 2` gives `{-1.414213562, 1.414213562}`). Not yet in ℂ. With other objects than the unknown, equations of degree 1 only.
 
-**Beyond polynomials** (`cos(x) = x`, `exp(x) = 3 - x`), `nsolve` gives the exact solutions approximated when `solve` finds them, and otherwise certified decimal values on a **bounded interval**: the bounds of x (its declaration or hypotheses: `Let x ∈ [-3, 3]`), or a bound the equation gives when it is `x = g` with g bounded (`x = cos(x)` gives `[-1, 1]`). Without one, `nsolve` asks for it: the user chooses where to look. With `φ = left side - right side`:
+**Beyond polynomials** (`cos(x) = x`, `exp(x) = 3 - x`), `nsolve` gives the exact solutions approximated when `solve` finds them, and otherwise certified decimal values on a **bounded interval**: the bounds of x (its declaration or hypotheses: `Let x ∈ [-3, 3]`), or a bound the equation gives when it is `x = g` with g bounded (`x = cos(x)` gives `[-1, 1]`), x being isolated first when it appears alone, times a number, outside the bounded functions (`x + cos(x) = 0` is `x = -cos(x)`, `2x - sin(x) = 1` is `x = sin(x)/2 + 1/2`, in `[0, 1]`). `solve`, which gives exact solutions only, points to `nsolve` for such equations. Without one, `nsolve` asks for it: the user chooses where to look. With `φ = left side - right side`:
 
 1. [A, B] is cut into pieces; on each, φ is enclosed (interval arithmetic, with `exp`, `ln`, `sin`, `cos`, `tan`, `arcsin`… enclosed by their Taylor series with a bounded remainder). If 0 is not in the enclosure, there is no solution on the piece.
 2. Otherwise φ' (by Giac) is enclosed on the piece: if it does not vanish, φ is strictly monotonic, and if φ changes sign between the ends there is **exactly one** solution, narrowed by bisection until both ends round to the same decimal.
@@ -288,7 +319,7 @@ Computed: intervals between themselves (`[0, 1] + [2, 3] = [2, 4]`), a finite se
 A function has a start set, an arrival set and a rule; an element of the start set may have no image (`1/x` at 0). A **map** is a function in which every element of the start set has an image. `𝓕(A → B)` is the set of the functions from A to B, `𝓕_A(A → B)` the set of the maps.
 
 - `Let f := ƒ([0, 42[ → ℝ, x ↦ 3x)`: the sets are given. The engine computes **D_f**, the elements of the start set that have an image in the arrival set (where the rule has a value: a denominator ≠ 0, √ of a number ≥ 0, ln of a number > 0, a negative power of a number ≠ 0; and, for an arrival set such as `ℝ₊` or an interval, a value in it): `Let r := ƒ(ℝ → ℝ, x ↦ 1/x)` gives `D_r = ℝ*`. Each condition is solved like an equation (`solve`), and the result simplified.
-- `Let g := ƒ(x ↦ 2x^2)`: the sets are deduced. The start set is the set of definition within ℝ (the largest set, or the one after `within`: `ƒ(x ↦ √x within ℂ → ℂ)`); the arrival set is the **image**, computed exactly for the usual shapes (affine, second degree as `a·(x - h)² + k`, `1/u`, powers, `√`, `exp`, `ln`, and chains of them, on each interval of the start set): `ƒ(x ↦ 1/x)` goes from ℝ* to ℝ*, `ƒ(x ↦ x^2 - 4x + 7)` from ℝ to `[3, +∞[`, `ƒ(x ↦ ln(x))` from ℝ₊* to ℝ. Otherwise the arrival set is the largest one, ℝ, and the engine says so. A deduced function is always a map.
+- `Let g := ƒ(x ↦ 2x^2)`: the sets are deduced. The start set is the set of definition within ℝ (the largest set, or the one after `within`: `ƒ(x ↦ √x within ℂ → ℂ)`); the arrival set is the **image**, computed exactly for the usual shapes (affine, second degree as `a·(x - h)² + k`, `1/u`, powers, `√`, `exp`, `ln`, `sin` and `cos`, and chains of them, on each interval of the start set; for sin and cos: `[-1, 1]` on an interval at least 2π long, otherwise the values at the ends and the ±1 reached inside, `ƒ([1, 2] → ℝ, x ↦ cos(x))` has the image `[cos(2), cos(1)]`): `ƒ(x ↦ 1/x)` goes from ℝ* to ℝ*, `ƒ(x ↦ x^2 - 4x + 7)` from ℝ to `[3, +∞[`, `ƒ(x ↦ ln(x))` from ℝ₊* to ℝ. Otherwise the arrival set is the largest one, ℝ, and the engine says so. A deduced function is always a map.
 - **Where the values are decides the conditions.** For real values (an arrival set in ℝ), √ needs a number ≥ 0 and ln a number > 0; for complex values (`within ℝ → ℂ`), √ has no condition and ln needs a number ≠ 0: `ƒ(x ↦ √x within ℝ → ℂ)` goes from ℝ, `√(-4) = 2ⅈ`, its image is `ℝ₊ ∪ ⅈℝ₊*`. For a complex start set and real values (`within ℂ → ℝ`), the x whose value is real come from a catalogue: `√x` (ℝ₊), `ln x` (ℝ₊*), and the polynomials with real coefficients, from `Im(P(a + ⅈb))`: `x²` gives `ℝ ∪ ⅈℝ` (`(2ⅈ)² = -4`); `x³` (three lines through 0) is not computed.
 - **Images in ℂ**, for ℂ (or ℂ*) as start set: a polynomial of degree ≥ 1 takes every value (ℂ); `√z` gives `{z ∈ ℂ | Re(z) > 0} ∪ ⅈℝ₊`; `exp` gives ℂ*; `ln` gives `{z ∈ ℂ | -π < Im(z) ≤ π}`; `c/(a·z + b)` gives ℂ*. Other rules: not computed.
 - **tan**: `D = ℝ ∖ (πℤ + π/2)` (for `tan(a·x + b)`, the numbers `x` with `a·x + b ∈ πℤ + π/2` are taken out), image ℝ. On a bounded interval only the points inside are taken out: `ƒ([0, 4] → ℝ, x ↦ tan(x))` has `D = [0, 4] ∖ {π/2}`, and `[1/3, 1/2]` keeps all its points.
@@ -349,6 +380,46 @@ s4m> ∂a
 A function on isolated points (ℕ, ℤ, a finite set) is differentiable nowhere: `∂ƒ(ℕ → ℝ, n ↦ n²)` is defined on ∅. When a value of the rate at a point is not one the derivative's rule gives, it becomes a piece of its own (`x ↦ 0 if x = 0, … otherwise`).
 
 **Of an expression**: `∂(3x^2 + 7)` gives `6·x` when the expression has one object; with several, `∂_x(x^2·y)` (ASCII `derivative(x^2*y, x)`) is the partial derivative, the other objects being constants. The conditions where the rules apply are given: `∂(|y|)` is `|y|/y, for y ≠ 0`. `∂_x^n(g)` (`derivative(g, x, n)`) is of order n. For now, a real variable; the complex derivative comes later.
+
+### Tables of variations
+
+`variations f` (or `variations(f)`) gives the table of variations of f **on its start set**, never on ℝ by default. `variations f on I` (`variations(f, on I)`) studies another function, always named and said so:
+- I ⊆ Src_f: the **restriction** `g = f|_I`;
+- otherwise f's rule on I, the **extension** of f to I when Src_f ⊆ I (`variations ln on ℝ`: `ln` is not defined on `]-∞, 0]`, written in the table).
+
+The points of the table are the ends of the start set, the points where f is not defined or not differentiable, the junctions of pieces, and the zeros of ∂f: exact by `solve` (factors that never vanish, such as `exp(u)`, set aside), else certified by `nsolve`. Between two of them ∂f is continuous and does not vanish, so one test value gives its sign. At each point: f's value, or the limits from the sides in the domain. `‖` marks a point where f (or ∂f) is not defined, with the limit on each side; `|` a jump.
+
+```
+s4m> Let f(x) := x^3 - 3x + 1
+s4m> variations f
+Variations of f, on its start set ℝ
+x     | -∞       -1       1        +∞
+∂f(x) |      +   0    −   0    +
+      |          3                 +∞
+f     |      ↗        ↘        ↗
+      | -∞                -1
+Local maximum 3 at x = -1; local minimum -1 at x = 1.
+No maximum and no minimum: Im_f = ℝ (f → +∞ at +∞, f → -∞ at -∞).
+Justification:
+…
+```
+
+**The zeros of f** are points of the table too, with `0` written on the arrow, as on paper: where f changes sign inside an interval where it is monotone, there is exactly one zero (intermediate value theorem), found by `solve` or certified by `nsolve`. A line gives the sign of f: `Sign: g > 0 on ]-∞, -2[ ∪ ]2, +∞[; g < 0 on ]-2, 2[; g = 0 at x = -2, 2.` (in `about f, all` too), and `f is positive ?` (> 0), `negative` (< 0), `nonnegative` (≥ 0), `nonpositive` (≤ 0), with `on I` if need be, are decided by it.
+
+Below the table: the **local extrema**, at each change of direction, then the **maximum and minimum** of the function studied: those of its image, which the table gives (on each interval, f is continuous and monotone, so it takes every value between those at the ends). They are those of the restriction or the extension when `on` is given: `variations(f, on [-2, 2])` gives `Maximum of g: 3, at x = -1 and x = 2`. A limit at an open end is never called an extremum: `1/(1 + x²)` has `No minimum: Im_q = ]0, 1]: its inf 0 is not reached (q → 0 at -∞ and at +∞)`. In the notebook, the table is drawn (arrows, values at their heights) and the justification is folded under it.
+
+When ∂f vanishes at infinitely many points:
+- **f periodic**: a period T is looked for among those of its sin, cos and tan (`2π/|a|` for `sin(a·x + b)`, `π/|a|` for tan, their halves, their least common multiple), proved by Giac (`f(x + T) - f(x)` simplifies to 0) with a start set unchanged by a shift of T. The table is then f's own, on one period `[-T/2, T/2]`, and says so: `f is 2·π-periodic (f(x + 2·π) = f(x)), table on one period [-π, π]`. The extrema hold on all of the start set, in families: `Maximum of f: 1, at x ∈ 2πℤ`; a value found by `nsolve` is given modulo the period (`x ≈ 0.6348668711 (mod 2·π)`). With `on I`, I is studied as it is.
+- **∂f periodic with one sign** (`x + sin(x)`: ∂f = 1 + cos(x) ≥ 0, 0 only on `2πℤ + π`): one arrow, f strictly monotone, said under the table.
+- otherwise, an error asks for a bounded interval: `Give a bounded interval: "variations f on [0, 2·π]" for example`.
+
+`approx(variations(f))`, `approx(variations(f), n)` (also with `on I`) gives the same table with its numbers as decimals, n significant digits (10 by default, as `approx`): points, values, limits, extrema and the image; rationals stay as they are (`-10`, `1/2`), and the justification stays exact. `approx(variations(f), 4)` for `x ↦ 3x² + 7cos(x) - exp(x)` on `[-10, 10]` gives `Maximum of f: 294.1, at x = -10`. A value of the table is written in its shorter form, Giac's or as it stands: `7·cos(10) - exp(10) + 300` rather than one fraction over `exp(10)`.
+
+`asymptotes f` (`asymptotes f on I`) gives the asymptotes of f and its parabolic branches, each with its justification, from limits: **vertical** `x = a` where a limit of the table is infinite (`x ∈ πℤ + π/2` for tan); at ±∞, **horizontal** `y = L` for a finite limit L, otherwise a = lim f(x)/x and b = lim (f(x) - a·x) give an **oblique** asymptote `y = a·x + b` (a ≠ 0 and b finite) or a **parabolic branch**: of direction (Oy) when f(x)/x → ±∞ (`x²`, `exp`), (Ox) when f(x)/x → 0 (`√x`, `ln`), y = a·x when f(x) - a·x → ±∞ (`x + √x`). The **position** of the curve is given when it is known: `the curve above it`, from the side the limit comes from, or from the sign of lim x^k·(f(x) - a·x - b), k = 1, 2, 3. They are listed in `about f, all` too, and drawn on the graph, dashed, with their equation.
+
+`graph f` (`graph f on I`, `graph(f, on I)`, with the same meaning of `on`) draws the graph of f in the notebook; the console only names it. It is an illustration, not a proof: the curve is sampled with floating-point numbers. What is exact comes from the table of variations: the curve is cut where f is not defined or jumps (a full point at the value, a hollow one at the limit), an infinite limit gives a dashed vertical asymptote, the local extrema are marked with their exact coordinates (`(-1, 3)`). The window is the set studied, or the points of the table with a margin, or two periods for a periodic f, the x-axis then graduated in π/2; in y, poles are left out of the scale. The tables of `variations f` and `about f, all` have their graph too, folded under them (`▸ Graph`). The graph can be explored: the wheel zooms around the pointer (horizontally only with Shift or over the x-axis, vertically only with Ctrl, Alt or over the y-axis), dragging moves the window, a double-click comes back to the first view, and hovering shows the point of the curve with its coordinates (`x = 3.7262, t(x) = 0.6617`). The `⛶` button at the top right of the frame shows it over the whole page, from the window it had; `×` or `Esc` comes back. The curve is sampled again for each window, in the page, and the exact points (cuts, asymptotes, extrema, repeated for a periodic f) follow it.
+
+`max(f)`, `min(f)`, `max(f, I)`, `min(f, I)` give the extremum with where it is reached, or an error that says why there is none; they can be used in an expression (`max(f, [0, 3]) + 1`). `f is increasing on I ?` (`decreasing`, `strictly increasing`, `strictly decreasing`) is decided by the table on I, which must be a part of Src_f: True by the sign of ∂f (`except at 0 where it vanishes` for `x³`, strictly increasing), False with two values that contradict it (`c(-2) = 4 > c(-1) = 1, with -2 < -1`) or a jump the wrong way.
 
 ### Evaluating an expression
 
@@ -438,6 +509,7 @@ Each change must match the upstream file exactly once. If a new version of the p
 - A set in comprehension takes its simplest form only when its condition is solved (polynomial, `|u|` against a bound, `√`, `ln`… in one variable); otherwise it stays as written, and only membership of numbers is decided. Regions of the complex plane (`{z ∈ ℂ | Re(z) > 0}`) are not compared.
 - Examples (Independent) are searched among simple numbers, for objects declared in a number set or an interval; beyond them, for one object only (solutions of `solve`, or the intermediate value theorem on [-10, 10] for an object in ℝ or an interval with no other hypothesis).
 - Not implemented yet: set-builder notation, tuples, relations, `Group(…)`, symbolic equality and inequality checks through Giac.
+- Tables of variations: one variable, a start set made of finitely many intervals; ∂f must have finitely many zeros (or be 0 on a whole interval, or f be periodic, or ∂f periodic with one sign), found by `solve` or, on a bounded interval, by `nsolve`; a rule with another object than the variable (a parameter) is not handled yet.
 - `Unset` is implemented but not covered by the scenarios.
 - The notebook was tested in Chromium; not yet in Firefox or Safari.
 - The kernel timeout is implemented but not covered by an automated test.

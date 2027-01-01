@@ -12,7 +12,8 @@
  *   - the image of an interval by the rule, for the usual shapes (affine, second
  *     degree, √, exp, ln, 1/u, powers, and chains of them), exactly.
  */
-import { compareByBounds } from './intervals';
+import { compareByBounds, enclose } from './intervals';
+import { compare as exactCompare } from './periodic';
 import { fold, key, op, show, type Term } from './terms';
 
 export type Lambda = Extract<Term, { t: 'op' }> & { op: 'lambda' };
@@ -227,6 +228,10 @@ export function imageOf(t: Term, x: string, r: Range, quadratic: (t: Term) => Te
       const ru = inner(a);
       return ru && monotone(clipAtZero(ru), true, (v) => op('fn:sqrt', v), () => INF(1));
     }
+    case 'fn:cos': case 'fn:sin': {
+      const ru = inner(a);
+      return ru && trigImage(ru, t.op === 'fn:cos');
+    }
     case 'fn:exp': {
       const ru = inner(a);
       return ru && monotone(ru, true, (v) => op('fn:exp', v), (s) => (s === 1 ? INF(1) : { value: n(0n), closed: false }));
@@ -254,6 +259,50 @@ export function imageOf(t: Term, x: string, r: Range, quadratic: (t: Term) => Te
     }
   }
   return null;
+}
+
+/**
+ * cos (sin) on a range: [-1, 1] when the range is unbounded or at least 2π
+ * long; otherwise between the values at the ends and the ±1 reached at the
+ * points kπ (π/2 + kπ for sin) inside it.
+ */
+function trigImage(r: Range, isCos: boolean): Range | null {
+  const n = (p: bigint): Term => ({ t: 'num', p, q: 1n });
+  const full: Range = { lo: { value: n(-1n), closed: true }, hi: { value: n(1n), closed: true } };
+  if (r.lo.value === null || r.hi.value === null) return full;
+  const [a, b] = [r.lo.value, r.hi.value];
+  const length = exactCompare(op('sub', b, a), op('mul', n(2n), op('pi')));
+  if (length === null) return null;
+  if (length >= 0) return full;
+  // The k with kπ (π/2 + kπ) between a and b, with a margin of one on each side.
+  const point = (k: bigint): Term => fold(isCos ? op('mul', n(k), op('pi')) : op('add', op('div', op('pi'), n(2n)), op('mul', n(k), op('pi'))));
+  const ka = enclose(op('div', a, op('pi')));
+  const kb = enclose(op('div', b, op('pi')));
+  if (!ka || !kb) return null;
+  const floor = (q: { p: bigint; q: bigint }) => { const d = q.p / q.q; return q.p < 0n && d * q.q !== q.p ? d - 1n : d; };
+  const ends: End[] = [];
+  const at = (v: Term) => op(isCos ? 'fn:cos' : 'fn:sin', v);
+  let lo = { value: at(a), closed: r.lo.closed } as End;
+  let hi = { value: at(b), closed: r.hi.closed } as End;
+  for (let k = floor(ka.lo) - 2n; k <= floor(kb.hi) + 2n; k++) {
+    const p = point(k);
+    const value = n(k % 2n === 0n ? 1n : -1n); // cos(kπ) = (-1)^k, sin(π/2 + kπ) = (-1)^k
+    const fromA = exactCompare(p, a);
+    const fromB = exactCompare(p, b);
+    if (fromA === null || fromB === null) return null;
+    // An end that is such a point: its value is ±1 exactly.
+    if (fromA === 0) lo = { value, closed: r.lo.closed };
+    if (fromB === 0) hi = { value, closed: r.hi.closed };
+    if (fromA > 0 && fromB < 0) ends.push({ value, closed: true });
+  }
+  let low: End | null = lower(lo, hi);
+  let high: End | null = upper(lo, hi);
+  for (const e of ends) {
+    if (!low || !high) return null;
+    low = lower(low, e);
+    high = upper(high, e);
+  }
+  return low && high ? { lo: low, hi: high } : null;
 }
 
 /** 1/u for u of constant sign: decreasing; an end at 0 (excluded) goes to ±∞. */

@@ -1,4 +1,6 @@
 /** Messages between the notebook page and the kernel (the engine running in a worker). */
+import type { VariationTable } from '../core/variations-table';
+import type { GraphData } from '../core/plot';
 
 export interface StatementResult {
   /** Statement number, the one messages refer to ("statement 4"). */
@@ -6,6 +8,10 @@ export interface StatementResult {
   line: string;
   output: string;
   error: string | null;
+  /** A table of variations, drawn as a table (the output has it as text too). */
+  table?: VariationTable;
+  /** A graph asked for with `graph f`. */
+  graph?: GraphData;
 }
 
 /** Page → kernel */

@@ -18,6 +18,8 @@ import './style.css';
 import { EXAMPLE_NOTEBOOK } from './example';
 import { Kernel, KernelTimeout, type KernelStatus } from './kernel';
 import type { StatementResult } from './protocol';
+import type { Cell as TableCell, Column, Span, VariationTable } from '../core/variations-table';
+import { evalAt, periodicCopies, sampleCurves, type GraphData } from '../core/plot';
 
 const STORAGE_KEY = 's4m.notebook';
 const TIMEOUT_MS = Number(new URLSearchParams(location.search).get('timeout')) || 15000;
@@ -318,6 +320,10 @@ async function runCell(cell: Cell): Promise<void> {
     if (r.error) {
       ok = false;
       appendBlock(cell, r.n, `${r.line}\n${r.error}`, 'error', copy);
+    } else if (r.graph) {
+      appendBlock(cell, r.n, '', 'plain variations', copy, graphBlock(r.output, r.graph));
+    } else if (r.table) {
+      appendBlock(cell, r.n, '', 'plain variations', copy, variationsView(r.table));
     } else {
       // A statement with no output still shows its number, since messages may refer to it.
       appendBlock(cell, r.n, r.output || r.line, r.output ? answerClass(r.output) : 'echo', copy);
@@ -340,16 +346,17 @@ function answerClass(output: string): string {
  * One result, with the statement number messages refer to ("statement 4") in front of it,
  * and a copy button shown on hover. `copy` gives the text to copy (by default, the result).
  */
-function appendBlock(cell: Cell, n: number, text: string, kind: string, copy: () => string = () => text): void {
+function appendBlock(cell: Cell, n: number, text: string, kind: string, copy: () => string = () => text, content?: HTMLElement): void {
   const row = document.createElement('div');
   row.className = 'result-row';
   const no = document.createElement('span');
   no.className = 'statement-no';
   no.textContent = n > 0 ? String(n) : '';
   if (n > 0) no.title = `statement ${n}`;
-  const pre = document.createElement('pre');
+  const pre = document.createElement(content ? 'div' : 'pre');
   pre.className = `result ${kind}`;
-  pre.textContent = text;
+  if (content) pre.append(content);
+  else pre.textContent = text;
   const button = document.createElement('button');
   button.className = 'copy';
   button.textContent = '⧉';
@@ -357,6 +364,363 @@ function appendBlock(cell: Cell, n: number, text: string, kind: string, copy: ()
   button.addEventListener('click', () => void copyText(copy(), button));
   row.append(no, pre, button);
   cell.output.append(row);
+}
+
+// ------------------------------------------------------------------ tables of variations
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** The table of variations as an HTML table: arrows drawn, values at their heights, the justification folded. */
+function variationsView(t: VariationTable): HTMLElement {
+  const box = document.createElement('div');
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  if (t.before?.length) box.append(el('pre', 'vt-text', t.before.join('\n')));
+  if (t.heading) box.append(el('div', 'vt-heading', t.heading));
+  const table = el('table', 'vt');
+  const rows = [el('tr', 'vt-x'), el('tr', 'vt-d'), el('tr', 'vt-f')];
+  rows[0].append(el('th', '', t.x));
+  rows[1].append(el('th', '', `${t.derivativeName}(${t.x})`));
+  rows[2].append(el('th', '', t.name));
+  const slots = (c: Column): HTMLElement => {
+    // Three heights; around a bar (‖ not defined, | a jump) the sides of the point.
+    const grid = el('div', `vt-slots${c.excluded || c.left || c.right ? ' sides' : ''}`);
+    for (const pos of ['top', 'middle', 'bottom'] as TableCell['pos'][]) {
+      const at = (s?: TableCell) => (s?.pos === pos ? s.text : '');
+      if (c.excluded || c.left || c.right) {
+        grid.append(el('span', 'vt-left', at(c.left)));
+        grid.append(el('span', c.excluded ? 'vt-bar excluded' : 'vt-bar', c.excluded ? '' : at(c.value)));
+        grid.append(el('span', 'vt-right', at(c.right)));
+      } else {
+        grid.append(el('span', '', at(c.value)));
+      }
+    }
+    return grid;
+  };
+  const arrow = (s: Span): HTMLElement | SVGElement => {
+    if (s.arrow === 'undefined' || s.arrow === 'outside') return el('span', 'vt-zone', s.arrow === 'undefined' ? 'not defined' : 'not in the set');
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 44');
+    svg.setAttribute('class', 'vt-arrow');
+    const [x1, y1, x2, y2] = s.arrow === 'up' ? [4, 40, 42, 6] : s.arrow === 'down' ? [4, 4, 42, 38] : [4, 22, 42, 22];
+    const line = document.createElementNS(SVG, 'line');
+    Object.entries({ x1, y1, x2, y2 }).forEach(([k, v]) => line.setAttribute(k, String(v)));
+    // The head: two short strokes back from the tip.
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    const head = document.createElementNS(SVG, 'polyline');
+    const p = (da: number) => `${x2 - 7 * Math.cos(a + da)},${y2 - 7 * Math.sin(a + da)}`;
+    head.setAttribute('points', `${p(0.45)} ${x2},${y2} ${p(-0.45)}`);
+    svg.append(line, head);
+    return svg;
+  };
+  t.columns.forEach((c, i) => {
+    const point = (r: number, content: Node | string) => {
+      const td = el('td', `vt-point${c.excluded ? ' excluded' : ''}`);
+      td.append(content);
+      rows[r].append(td);
+    };
+    point(0, c.label);
+    point(1, c.derivative === '‖' ? el('span', 'vt-bar excluded') : c.derivative);
+    point(2, slots(c));
+    const s = t.spans[i];
+    if (!s) return;
+    const zone = s.arrow === 'undefined' || s.arrow === 'outside';
+    const span = (r: number, content: Node | string) => {
+      const td = el('td', `vt-span${zone ? ' zone' : ''}`);
+      td.append(content);
+      rows[r].append(td);
+    };
+    span(0, '');
+    span(1, zone ? '' : s.sign);
+    span(2, arrow(s));
+  });
+  table.append(...rows);
+  const scroll = el('div', 'vt-scroll');
+  scroll.append(table);
+  box.append(scroll);
+  for (const line of t.extrema) box.append(el('div', 'vt-extrema', line));
+  if (t.after?.length) box.append(el('pre', 'vt-text', t.after.join('\n')));
+  if (t.graph) {
+    const graph = el('details', 'vt-why');
+    graph.append(el('summary', '', 'Graph'), graphWithHint(t.graph));
+    box.append(graph);
+  }
+  const details = el('details', 'vt-why');
+  details.append(el('summary', '', 'Justification'), el('pre', '', t.justification));
+  box.append(details);
+  return box;
+}
+
+// ------------------------------------------------------------------ graphs
+
+function graphBlock(text: string, g: GraphData): HTMLElement {
+  const box = document.createElement('div');
+  const head = document.createElement('div');
+  head.className = 'vt-heading';
+  head.textContent = g.heading;
+  box.append(head, graphWithHint(g));
+  void text;
+  return box;
+}
+
+/** The graph, how to move in it, and a button to see it full screen (from the window shown). */
+function graphWithHint(g: GraphData): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'graph-box';
+  const hint = document.createElement('div');
+  hint.className = 'graph-hint';
+  hint.textContent = 'Wheel: zoom (Shift or on the x-axis: horizontal only; Ctrl or on the y-axis: vertical only) · drag: move · double-click: first view';
+  const svg = graphView(g);
+  const button = document.createElement('button');
+  button.className = 'graph-full';
+  button.textContent = '⛶';
+  button.title = 'Full screen (Esc to come back)';
+  button.addEventListener('click', () => openFullScreen(g, views.get(svg)));
+  box.append(svg, button, hint);
+  return box;
+}
+
+/** The graph over the whole page, from the window it had; × or Esc closes it. */
+function openFullScreen(g: GraphData, from?: GraphWindow): void {
+  const overlay = document.createElement('div');
+  overlay.className = 'graph-overlay';
+  const head = document.createElement('div');
+  head.className = 'graph-overlay-head';
+  head.textContent = g.heading;
+  const close = document.createElement('button');
+  close.className = 'graph-close';
+  close.textContent = '×';
+  close.title = 'Close (Esc)';
+  // The drawing takes the shape of the screen, so that nothing is stretched.
+  const W = 1000;
+  const H = Math.max(400, Math.round((W * (window.innerHeight - 90)) / Math.max(1, window.innerWidth - 40)));
+  const svg = graphView(g, { W, H, from });
+  svg.classList.add('graph-large');
+  const hint = document.createElement('div');
+  hint.className = 'graph-hint';
+  hint.textContent = 'Wheel: zoom (Shift or on the x-axis: horizontal only; Ctrl or on the y-axis: vertical only) · drag: move · double-click: first view · Esc: close';
+  overlay.append(head, close, svg, hint);
+  const shut = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation(); // Esc here closes the graph, nothing else in the notebook
+    shut();
+  };
+  close.addEventListener('click', shut);
+  document.addEventListener('keydown', onKey, true);
+  document.body.append(overlay);
+  close.focus();
+}
+
+/** A step for about 6 ticks: 1, 2 or 5 times a power of ten (or of π/2). */
+function tickStep(span: number): number {
+  const raw = span / 6;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+}
+
+const SUPERSCRIPT: Record<string, string> = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+
+/** A number for a tick or the hover: 2·10⁶, 1.5·10⁻⁴ when it is very large or very small. */
+function compact(v: number, digits = 6): string {
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e5 || a < 1e-3) {
+    const k = Math.floor(Math.log10(a));
+    const m = Math.round((v / Math.pow(10, k)) * 1000) / 1000;
+    return `${m === 1 ? '' : m === -1 ? '-' : `${m}·`}10${String(k).split('').map((c) => SUPERSCRIPT[c]).join('')}`;
+  }
+  return String(Math.round(v * Math.pow(10, digits)) / Math.pow(10, digits));
+}
+
+function tickLabel(v: number, pi: boolean): string {
+  if (pi) {
+    const k = Math.round(v / (Math.PI / 2)); // in halves of π
+    if (k === 0) return '0';
+    if (k % 2 === 0) { const n = k / 2; return n === 1 ? 'π' : n === -1 ? '-π' : `${n}π`; }
+    return k === 1 ? 'π/2' : k === -1 ? '-π/2' : `${k}π/2`;
+  }
+  return compact(v);
+}
+
+/**
+ * The graph as an SVG: axes and ticks, the curve clipped to the frame,
+ * asymptotes, points and labels. Interactive: the wheel zooms around the
+ * pointer, dragging moves the window, a double-click comes back to the first
+ * one; hovering shows the point of the curve with its coordinates. The curve is
+ * sampled again for each window (plot.ts), so it stays smooth.
+ */
+interface GraphWindow { xmin: number; xmax: number; ymin: number; ymax: number }
+/** The window each graph shows now (for the full screen to start from it). */
+const views = new WeakMap<SVGElement, GraphWindow>();
+
+function graphView(g: GraphData, size: { W: number; H: number; from?: GraphWindow } = { W: 560, H: 340 }): SVGElement {
+  const { W, H } = size;
+  const R = 16, Tm = 14, B = 28;
+  // The left margin fits the longest label of the y-axis (computed for each window).
+  let L = 44;
+  const view: GraphWindow = { xmin: g.xmin, xmax: g.xmax, ymin: g.ymin, ymax: g.ymax };
+  // Started from another window (full screen): the same x, and y widened to the new shape around its middle.
+  if (size.from) {
+    const f = size.from;
+    Object.assign(view, f);
+    const ratio = ((H - Tm - B) / (W - L - R)) / ((340 - Tm - B) / (560 - L - R));
+    const mid = (f.ymin + f.ymax) / 2, half = ((f.ymax - f.ymin) / 2) * ratio;
+    Object.assign(view, { ymin: mid - half, ymax: mid + half });
+  }
+  const sx = (x: number) => L + ((x - view.xmin) / (view.xmax - view.xmin)) * (W - L - R);
+  const sy = (y: number) => Tm + ((view.ymax - y) / (view.ymax - view.ymin)) * (H - Tm - B);
+  const ix = (px: number) => view.xmin + ((px - L) / (W - L - R)) * (view.xmax - view.xmin);
+  const iy = (py: number) => view.ymax - ((py - Tm) / (H - Tm - B)) * (view.ymax - view.ymin);
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'graph');
+  views.set(svg, view);
+  const id = `clip${Math.random().toString(36).slice(2)}`;
+  const make = (parent: Element, tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    parent.append(e);
+    return e;
+  };
+  const defs = make(svg, 'defs', {});
+  const clip = make(defs, 'clipPath', { id });
+  const clipRect = make(clip, 'rect', { x: L, y: Tm, width: W - L - R, height: H - Tm - B });
+  const layer = make(svg, 'g', {});
+  const hover = make(svg, 'g', { class: 'graph-hover' });
+  const yTicks = () => {
+    const yStep = tickStep(view.ymax - view.ymin);
+    const out: number[] = [];
+    for (let v = Math.ceil(view.ymin / yStep) * yStep; v <= view.ymax + 1e-9; v += yStep) out.push(Math.abs(v) < yStep * 1e-9 ? 0 : v);
+    return out;
+  };
+  const draw = () => {
+    layer.replaceChildren();
+    const ys = yTicks();
+    L = Math.max(36, 12 + 6.3 * Math.max(...ys.map((v) => tickLabel(v, false).length)));
+    clipRect.setAttribute('x', String(L));
+    clipRect.setAttribute('width', String(W - L - R));
+    make(layer, 'rect', { x: L, y: Tm, width: W - L - R, height: H - Tm - B, class: 'graph-frame' });
+    const xStep = g.piTicks ? (Math.PI / 2) * Math.max(1, Math.round(tickStep(view.xmax - view.xmin) / (Math.PI / 2))) : tickStep(view.xmax - view.xmin);
+    for (let v = Math.ceil(view.xmin / xStep) * xStep; v <= view.xmax + 1e-9; v += xStep) {
+      make(layer, 'line', { x1: sx(v), y1: Tm, x2: sx(v), y2: H - B, class: 'graph-grid' });
+      make(layer, 'text', { x: sx(v), y: H - B + 16, class: 'graph-tick', 'text-anchor': 'middle' }, tickLabel(v, g.piTicks && xStep >= Math.PI / 2 - 1e-9));
+    }
+    for (const v of ys) {
+      make(layer, 'line', { x1: L, y1: sy(v), x2: W - R, y2: sy(v), class: 'graph-grid' });
+      make(layer, 'text', { x: L - 6, y: sy(v) + 4, class: 'graph-tick', 'text-anchor': 'end' }, tickLabel(v, false));
+    }
+    if (view.ymin <= 0 && view.ymax >= 0) make(layer, 'line', { x1: L, y1: sy(0), x2: W - R, y2: sy(0), class: 'graph-axis' });
+    if (view.xmin <= 0 && view.xmax >= 0) make(layer, 'line', { x1: sx(0), y1: Tm, x2: sx(0), y2: H - B, class: 'graph-axis' });
+    const inside = (x: number) => x >= view.xmin - 1e-9 && x <= view.xmax + 1e-9;
+    for (const a of periodicCopies(g.asymptotes, g.period, view.xmin, view.xmax)) {
+      if (inside(a)) make(layer, 'line', { x1: sx(a), y1: Tm, x2: sx(a), y2: H - B, class: 'graph-asymptote' });
+    }
+    // Their equations: along the verticals (near the top), at the end of the others.
+    for (const v of g.verticalLabels ?? []) {
+      if (inside(v.x) && v.label) make(layer, 'text', { x: sx(v.x) + 4, y: Tm + 12, class: 'graph-asymptote-label' }, v.label);
+    }
+    for (const l of g.lines ?? []) {
+      const x1 = l.side > 0 ? Math.max(l.from, view.xmin) : view.xmin;
+      const x2 = l.side > 0 ? view.xmax : Math.min(l.from, view.xmax);
+      if (x2 <= x1) continue;
+      const y = (x: number) => l.a * x + l.b;
+      make(layer, 'line', { x1: sx(x1), y1: sy(y(x1)), x2: sx(x2), y2: sy(y(x2)), class: 'graph-asymptote', 'clip-path': `url(#${id})` });
+      // The label at the end towards ±∞, inside the frame.
+      const xl = l.side > 0 ? x2 - (x2 - x1) * 0.02 : x1 + (x2 - x1) * 0.02;
+      const yl = Math.min(view.ymax - (view.ymax - view.ymin) * 0.04, Math.max(view.ymin + (view.ymax - view.ymin) * 0.06, y(xl)));
+      // On the side away from the curve (below the line when the curve is above it).
+      make(layer, 'text', { x: sx(xl), y: sy(yl) + (l.below ? 13 : -6), class: 'graph-asymptote-label', 'text-anchor': l.side > 0 ? 'end' : 'start' }, l.label);
+    }
+    // Far values brought near the frame: the clipping does the rest, without huge coordinates.
+    const far = (view.ymax - view.ymin) * 20;
+    const yClamp = (y: number) => Math.max(view.ymin - far, Math.min(view.ymax + far, y));
+    for (const curve of sampleCurves(g.rule, g.x, view.xmin, view.xmax, periodicCopies(g.breaks, g.period, view.xmin, view.xmax))) {
+      if (curve.length < 2) continue;
+      make(layer, 'polyline', { points: curve.map(([x, y]) => `${sx(x).toFixed(2)},${sy(yClamp(y)).toFixed(2)}`).join(' '), class: 'graph-curve', 'clip-path': `url(#${id})` });
+    }
+    for (const p of g.points) {
+      for (const x of periodicCopies([p.x], g.period, view.xmin, view.xmax)) {
+        if (!inside(x) || p.y < view.ymin || p.y > view.ymax) continue;
+        make(layer, 'circle', { cx: sx(x), cy: sy(p.y), r: 3.2, class: p.filled ? 'graph-point' : 'graph-point hollow' });
+        if (p.label && Math.abs(x - p.x) < 1e-9) make(layer, 'text', { x: sx(x) + 6, y: sy(p.y) - 7, class: 'graph-label' }, p.label);
+      }
+    }
+  };
+  draw();
+  // The pointer in the drawing's coordinates.
+  const at = (e: MouseEvent) => {
+    const r = svg.getBoundingClientRect();
+    return { px: ((e.clientX - r.left) / r.width) * W, py: ((e.clientY - r.top) / r.height) * H };
+  };
+  const fmt = (v: number) => compact(v, 4);
+  const showHover = (px: number) => {
+    hover.replaceChildren();
+    if (px < L || px > W - R) return;
+    const x = ix(px);
+    const y = evalAt(g.rule, g.x, x);
+    if (!Number.isFinite(y) || y < view.ymin || y > view.ymax) return;
+    make(hover, 'line', { x1: sx(x), y1: Tm, x2: sx(x), y2: H - B, class: 'graph-cursor' });
+    make(hover, 'circle', { cx: sx(x), cy: sy(y), r: 3.5, class: 'graph-point' });
+    const text = `${g.x} = ${fmt(x)}, ${g.name}(${g.x}) = ${fmt(y)}`;
+    // On the side where it fits in the frame.
+    const right = sx(x) + 8 + 6.4 * text.length < W - R;
+    make(hover, 'text', { x: sx(x) + (right ? 8 : -8), y: Math.max(Tm + 12, sy(y) - 8), class: 'graph-label', 'text-anchor': right ? 'start' : 'end' }, text);
+  };
+  let drag: { px: number; py: number; view: typeof view } | null = null;
+  svg.addEventListener('mousemove', (e) => {
+    const { px, py } = at(e);
+    if (drag) {
+      const dx = ((px - drag.px) / (W - L - R)) * (drag.view.xmax - drag.view.xmin);
+      const dy = ((py - drag.py) / (H - Tm - B)) * (drag.view.ymax - drag.view.ymin);
+      Object.assign(view, { xmin: drag.view.xmin - dx, xmax: drag.view.xmax - dx, ymin: drag.view.ymin + dy, ymax: drag.view.ymax + dy });
+      draw();
+      hover.replaceChildren();
+      return;
+    }
+    showHover(px);
+  });
+  svg.addEventListener('mouseleave', () => { hover.replaceChildren(); drag = null; });
+  svg.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const { px, py } = at(e);
+    drag = { px, py, view: { ...view } };
+  });
+  window.addEventListener('mouseup', () => { drag = null; });
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const { px, py } = at(e);
+    const [cx, cy] = [ix(px), iy(py)];
+    // Shift + wheel gives a horizontal delta in some browsers: either one.
+    const delta = e.deltaY || e.deltaX;
+    const k = Math.exp(Math.sign(delta) * 0.15); // out (k > 1) or in
+    // Which directions: Shift or the x-axis (under the frame) horizontally; Ctrl, Alt or the
+    // y-axis (left of the frame) vertically; otherwise both. Ctrl + wheel no longer zooms the page here.
+    const onXAxis = py > H - B;
+    const onYAxis = px < L;
+    const horizontal = !(e.ctrlKey || e.altKey || onYAxis) || e.shiftKey || onXAxis;
+    const vertical = !(e.shiftKey || onXAxis) || e.ctrlKey || e.altKey || onYAxis;
+    if (horizontal) Object.assign(view, { xmin: cx - (cx - view.xmin) * k, xmax: cx + (view.xmax - cx) * k });
+    if (vertical) Object.assign(view, { ymin: cy - (cy - view.ymin) * k, ymax: cy + (view.ymax - cy) * k });
+    draw();
+    showHover(px);
+  }, { passive: false });
+  const first = { ...view };
+  svg.addEventListener('dblclick', () => {
+    Object.assign(view, size.from ? first : { xmin: g.xmin, xmax: g.xmax, ymin: g.ymin, ymax: g.ymax });
+    draw();
+  });
+  return svg;
 }
 
 // ------------------------------------------------------------------ copying

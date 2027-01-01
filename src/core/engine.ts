@@ -13,16 +13,17 @@ import { canonical, decimalsAsWritten, fold, isPolynomial, key, num, op, replace
 import { decide as decideExactly, finiteSet } from './deciders';
 import { enclose } from './intervals';
 import { REALS, searchWitnesses } from './witness';
-import { conditionsOf, isLambda } from './functions';
+import { conditionsOf, isAuto, isLambda, partsOf } from './functions';
 import { approximationOf, solve, SolveError, type Solutions } from './solve';
 import { S4MError } from './errors';
 import { KIND_LABEL, isRealSet, listOf, readable, containsRounding, hasDecimals, explain, explainContradiction, formatAnswer, isProduct, negationOf, proofMentions, renderProof } from './engine-helpers';
-import { AnalysisEngine } from './engine-analysis';
+import { TABLE_MARK, VariationsEngine } from './engine-variations';
+import { tableText } from './variations-table';
 
 export { S4MError } from './errors';
 export { renderProof } from './engine-helpers';
 
-export class Engine extends AnalysisEngine {
+export class Engine extends VariationsEngine {
   /** Loads a theorem base written in S4M syntax (trusted, not admitted). */
   loadTheorems(source: string): void {
     for (const raw of source.split('\n')) {
@@ -42,6 +43,8 @@ export class Engine extends AnalysisEngine {
   async run(source: string, line?: number): Promise<string> {
     const st = parseStatement(source);
     if (st.kind === 'empty') return '';
+    this.lastTable = null;
+    this.lastGraph = null;
     this.count++;
     this.at = this.kb.refStyle === 'line' && line !== undefined ? line : this.count;
     const snapshot = this.kb.clone();
@@ -114,11 +117,11 @@ export class Engine extends AnalysisEngine {
       case 'unset':
         return this.unset(st.name);
       case 'query': {
-        const a = this.withInfinity(st.prop) ?? (await this.decide(st.prop));
+        const a = this.withInfinity(st.prop) ?? (await this.monotonicity(st.prop)) ?? (await this.functionQuestion(st.prop)) ?? (await this.decide(st.prop));
         return formatAnswer(a);
       }
       case 'why': {
-        const infinite = this.withInfinity(st.prop);
+        const infinite = this.withInfinity(st.prop) ?? (await this.monotonicity(st.prop)) ?? (await this.functionQuestion(st.prop));
         if (infinite) return where(explain(infinite));
         const a = await this.decide(st.prop);
         // Show the question as the user wrote it: x > 0 rather than the internal 0 < x,
@@ -194,7 +197,7 @@ export class Engine extends AnalysisEngine {
 
   /** The statement with its limits and derivatives computed (see resolveAnalysis). */
   private async withAnalysis(st: Statement, steps: Proof[]): Promise<Statement> {
-    const has = (t: Term): boolean => (t.t === 'sym' ? this.primed(t) !== null : t.t === 'op' && (['lim', 'limf', 'deriv', 'pderiv'].includes(t.op) || t.args.some(has)));
+    const has = (t: Term): boolean => (t.t === 'sym' ? this.primed(t) !== null : t.t === 'op' && (['lim', 'limf', 'deriv', 'pderiv', 'fmax', 'fmin', 'variations', 'graph', 'asymptotes'].includes(t.op) || t.args.some(has)));
     const p = async (t: Term) => (has(t) ? this.resolveAnalysis(t, steps) : t);
     switch (st.kind) {
       case 'let-def': return { ...st, value: this.derivedValue(await p(st.value)) };
@@ -471,8 +474,12 @@ export class Engine extends AnalysisEngine {
       const value = info.shownAs ?? show(info.value);
       lines.push(`${name} := ${value}   [definition, ${at}]`);
       if (isLambda(info.value)) {
+        // Src and Tgt when they say more than D and Im.
+        const { start, arrival } = partsOf(info.value);
+        if (info.domain && !isAuto(start) && key(start) !== key(info.domain)) lines.push(`Src_${name} = ${show(start)}`);
         if (info.domain) lines.push(`D_${name} = ${show(info.domain)}`);
-        if (info.image) lines.push(`Im_${name} = ${show(info.image)}`);
+        if (!isAuto(arrival) && (!info.image || key(arrival) !== key(info.image))) lines.push(`Tgt_${name} = ${show(arrival)}`);
+        lines.push(`Im_${name} = ${info.image ? show(info.image) : 'not computed'}`);
       }
     }
     const mentions = (h: { prop: Term; written?: Term }) => symbolsOf(h.written ?? h.prop).has(name) || symbolsOf(h.prop).has(name);
@@ -485,6 +492,15 @@ export class Engine extends AnalysisEngine {
     if (!all) return lines.join('\n');
     const possible = await this.possibleValues(name);
     if (possible) lines.push(possible);
+    // A function: its study (parity, derivative, variations, extrema, bounds).
+    if (info.kind === 'defined' && info.value && isLambda(info.value)) {
+      const study = await this.studyLines(name, !info.image);
+      // An image found by the table takes the place of "not computed".
+      const image = study.find((l) => l.startsWith(`Im_${name} = `));
+      const missing = lines.indexOf(`Im_${name} = not computed`);
+      if (image && missing >= 0) lines[missing] = image;
+      lines.push(...study.filter((l) => l !== image));
+    }
     // The facts deduced: those that mention x and are not hypotheses themselves.
     const stated = new Set(hyps.map((h) => key(canonical(h.prop))));
     const deduced: string[] = [];
@@ -496,6 +512,13 @@ export class Engine extends AnalysisEngine {
     }
     lines.push(deduced.length ? 'Deduced:' : 'Deduced: nothing more');
     deduced.forEach((d, i) => lines.push(`${i === deduced.length - 1 ? '└─' : '├─'} ${d}`));
+    // The table of variations of a function: its text here, and the lines around it for the notebook.
+    const mark = lines.indexOf(TABLE_MARK);
+    if (mark >= 0 && this.lastTable) {
+      this.lastTable.before = lines.slice(0, mark);
+      this.lastTable.after = lines.slice(mark + 1);
+      lines[mark] = tableText(this.lastTable);
+    }
     return lines.join('\n');
   }
 

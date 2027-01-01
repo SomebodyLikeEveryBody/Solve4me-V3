@@ -43,7 +43,7 @@ export const op = (o: string, ...args: Term[]): Term => ({ t: 'op', op: o, args 
 export const sym = (name: string): Term => ({ t: 'sym', name });
 
 /** Relations, properties and connectives: the terms that are propositions. */
-const PROP_OPS = new Set(['in', 'notin', 'subseteq', 'subsetneq', 'lt', 'le', 'gt', 'ge', 'eq', 'neq', 'not', 'and', 'or', 'implies']);
+const PROP_OPS = new Set(['in', 'notin', 'subseteq', 'subsetneq', 'lt', 'le', 'gt', 'ge', 'eq', 'neq', 'not', 'and', 'or', 'implies', 'monotone', 'bounded', 'regular', 'regularAt', 'signed']);
 export function isProp(t: Term): boolean {
   return t.t === 'op' && (PROP_OPS.has(t.op) || t.op.startsWith('is:'));
 }
@@ -200,7 +200,11 @@ export function show(t: Term): string {
         case 'solve': return `solve(${show(a[0])}${a[1] ? ` for ${show(a[1])}` : ''})`;
         case 'nsolve': return `nsolve(${show(a[0])}${a[2] ? ` for ${show(a[2])}` : ''}${a[1] && key(a[1]) !== '10' ? `, ${show(a[1])}` : ''})`;
         // A negative or fractional base is put in parentheses: (-1)^4, (1/2)^3.
-        case 'pow': return a[0].t === 'num' && (a[0].p < 0n || a[0].q !== 1n) ? `(${show(a[0])})^${wrap(a[1], 9)}` : `${wrap(a[0], 9)}^${wrap(a[1], 9)}`;
+        case 'pow': {
+          // An exponent that is a fraction or negative is written in parentheses: ⅇ^(1/2), h^(-1/2).
+          const e = a[1].t === 'num' && (a[1].q !== 1n || a[1].p < 0n) ? `(${show(a[1])})` : wrap(a[1], 9);
+          return a[0].t === 'num' && (a[0].p < 0n || a[0].q !== 1n) ? `(${show(a[0])})^${e}` : `${wrap(a[0], 9)}^${e}`;
+        }
         case 'apply': return `${show(a[0])}(${a.slice(1).map(show).join(', ')})`;
         case 'Pow': return `𝒫(${show(a[0])})`;
         case 'FA': return `𝓕_A(${show(a[0])} → ${show(a[1])})`;
@@ -262,6 +266,28 @@ export function show(t: Term): string {
           if (text.startsWith('-') && !(b.t === 'op' && (b.op === 'add' || b.op === 'sub'))) return `${main} - ${text.slice(1)}`;
           return `${main} + ${text}`;
         }
+        case 'asymptotes': return a[1].t === 'op' && a[1].op === 'keep' ? `asymptotes(${show(a[0])})` : `asymptotes(${show(a[0])}, on ${show(a[1])})`;
+        case 'graph': return a[1].t === 'op' && a[1].op === 'keep' ? `graph(${show(a[0])})` : `graph(${show(a[0])}, on ${show(a[1])})`;
+        case 'jmul': return show({ ...t, op: 'mul' }); // a product written with a space, before the engine reads it
+        case 'variations': return a[1].t === 'op' && a[1].op === 'keep' ? `variations(${show(a[0])})` : `variations(${show(a[0])}, on ${show(a[1])})`;
+        case 'fmax': case 'fmin': {
+          const name = t.op === 'fmax' ? 'max' : 'min';
+          return a[1].t === 'op' && a[1].op === 'keep' ? `${name}(${show(a[0])})` : `${name}(${show(a[0])}, ${show(a[1])})`;
+        }
+        case 'regular': return `${show(a[0])} is ${a[2].t === 'num' && a[2].p === 1n ? 'differentiable' : 'continuous'} on ${show(a[1])}`;
+        case 'bounded': {
+          const d = a[2].t === 'num' ? (a[2].p > 0n ? ' above' : a[2].p < 0n ? ' below' : '') : '';
+          return `${show(a[0])} is bounded${d}${a[1].t === 'op' && a[1].op === 'keep' ? '' : ` on ${show(a[1])}`}`;
+        }
+        case 'monotone': {
+          const d = a[2].t === 'num' ? a[2].p : 1n;
+          return `${show(a[0])} is ${a[3].t === 'num' && a[3].p === 1n ? 'strictly ' : ''}${d === 1n ? 'increasing' : d === -1n ? 'decreasing' : d === 2n ? 'monotonic' : 'constant'} on ${show(a[1])}`;
+        }
+        case 'signed': {
+          const k = a[2].t === 'num' ? a[2].p : 1n;
+          return `${show(a[0])} is ${k === 1n ? 'positive' : k === -1n ? 'negative' : k === 2n ? 'nonnegative' : 'nonpositive'}${a[1].t === 'op' && a[1].op === 'keep' ? '' : ` on ${show(a[1])}`}`;
+        }
+        case 'regularAt': return `${show(a[0])} is ${a[2].t === 'num' && a[2].p === 1n ? 'differentiable' : 'continuous'} at ${show(a[1])}`;
         case 'lim': {
           // lim(g, x → a⁺)
           const side = a[3].t === 'num' ? (a[3].p > 0n ? '⁺' : a[3].p < 0n ? '⁻' : '') : '';

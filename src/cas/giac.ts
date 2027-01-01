@@ -518,6 +518,14 @@ export async function factoredOverQ(expr: Term): Promise<Term | null> {
   return termFromGiac(ev(`factor(expand(${toGiac(expr)}))`));
 }
 
+/** Any expression factored by Giac: exp(x) + x·exp(x) → (x + 1)·exp(x); null if Giac fails. */
+export async function factoredExpression(expr: Term): Promise<Term | null> {
+  const ev = await giac();
+  const r = ev(`factor(simplify(${toGiac(expr)}))`);
+  if (/error|Error|undef/.test(r)) return null;
+  return termFromGiac(r);
+}
+
 /** The expanded form of a polynomial, as a term (sum of monomials); null if Giac fails. */
 export async function expandPolynomial(expr: Term): Promise<Term | null> {
   const ev = await giac();

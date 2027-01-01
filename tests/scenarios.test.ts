@@ -1176,6 +1176,371 @@ scenarios.push({
   ],
 });
 
+scenarios.push({
+  name: '41. Tables of variations, monotonicity, max and min',
+  steps: [
+    { line: 'Let f29(x) := x^3 - 3x + 1' },
+    { line: 'variations f29', expect: [
+      'Variations of f29, on its start set ℝ',
+      'x       | -∞       ≈ -1.879385242       -1       ≈ 0.3472963553       1        ≈ 1.532088886       +∞',
+      'f29     |      ↗         0          ↗        ↘         0          ↘        ↗         0         ↗',
+      'Sign: f29 > 0 on ]-1.879385242, 0.3472963553[ ∪ ]1.532088886, +∞[; f29 < 0 on ]-∞, -1.879385242[ ∪ ]0.3472963553, 1.532088886[; f29 = 0 at x = ≈ -1.879385242, ≈ 0.3472963553, ≈ 1.532088886.',
+      'Local maximum 3 at x = -1; local minimum -1 at x = 1.',
+      'No maximum and no minimum: Im_f29 = ℝ (f29 → +∞ at +∞, f29 → -∞ at -∞).',
+      '∂f29(x) = 0 on ℝ: {-1, 1}   [Zeros of the derivative, by solve]',
+      '∂f29 < 0 on ]-1, 1[   [∂f29(0) = -3; ∂f29 is continuous there and does not vanish: its sign does not change (intermediate value theorem)]',
+    ] },
+    // A restriction is named and said so; the extrema are those of the restriction.
+    { line: 'variations(f29, on [-2, 2])', expect: [
+      'Variations of g = f29|_[-2, 2], the restriction of f29 to [-2, 2] (Src_f29 = ℝ)',
+      'Maximum of g: 3, at x = -1 and x = 2.',
+      'Minimum of g: -1, at x = -2 and x = 1.',
+    ] },
+    { line: 'max(f29, [-2, 2])', expect: ['max(f29, [-2, 2]) = 3, at x = -1 and x = 2'] },
+    { line: 'min(f29, [0, 3])', expect: ['min(f29, [0, 3]) = -1, at x = 1'] },
+    { line: 'max(f29)', error: ['no maximum: Im_f29 = ℝ is not bounded above (f29 → +∞ at +∞)'] },
+    { line: 'max(f29, [0, 3]) + 1', expect: ['20'] },
+    // Poles and zones where the rule is not defined.
+    { line: 'Let g29(x) := 1/x' },
+    { line: 'variations g29', expect: ['Variations of g29, on its start set ℝ*', '∂g29(x) |      −      ‖      −', '        | 0           ‖ +∞', 'g29     |      ↘      ‖      ↘', '        |          -∞ ‖          0'] },
+    { line: 'Let h29(x) := ln(x)' },
+    { line: 'variations h29 on RR', expect: ['the extension of h29 to ℝ (Src_h29 = ℝ₊*)', 'not defined', 'No maximum and no minimum: Im_g = ℝ'] },
+    { line: 'variations h29 on [0, 1]', expect: ['the rule of h29 on [0, 1] (Src_h29 = ℝ₊*)', 'Maximum of g: 0, at x = 1.', 'No minimum: Im_g = ]-∞, 0] is not bounded below (g → -∞ at 0⁺).'] },
+    { line: 'min(h29, ]1, 2])', error: ['no minimum: Im_g = ]0, ln(2)]: its inf 0 is not reached (g → 0 at 1⁺)'] },
+    // A limit at an open end is not an extremum.
+    { line: 'Let q29(x) := 1/(1 + x^2)' },
+    { line: 'variations q29', expect: ['Maximum of q29: 1, at x = 0.', 'No minimum: Im_q29 = ]0, 1]: its inf 0 is not reached (q29 → 0 at -∞ and at +∞).'] },
+    { line: 'Let e29(x) := x*exp(x)' },
+    { line: 'variations e29', expect: ['Local minimum -1/ⅇ at x = -1.', 'Im_e29 = [-1/ⅇ, +∞[', 'exp(x) + x·exp(x) = exp(x)·(x + 1); exp(x) does not vanish'] },
+    { line: 'Let s29(x) := sin(x)' },
+    { line: 'variations s29 on [0, 2pi]', expect: ['x     | 0       π/2       π       3·π/2       2·π', 'Maximum of g: 1, at x = π/2.', 'Minimum of g: -1, at x = 3·π/2.'] },
+    { line: 'Let t29(x) := tan(x)' },
+    { line: 'Let g29b := fn([-5, 5] -> RR, x |-> tan(x))' },
+    { line: '∂g29b', expect: ['ƒ([-5, 5] ∖ {-3·π/2, -π/2, π/2, 3·π/2} → ℝ, x ↦ 1 + tan(x)^2)'] },
+    { line: 'variations t29 on [-5, 5]', expect: ['x     |   -5          -3·π/2        -π        -π/2         0         π/2         π        3·π/2          5', 'g     |           ↗      ‖      ↗   0    ↗      ‖      ↗   0   ↗      ‖      ↗   0   ↗      ‖      ↗'] },
+    { line: 'variations t29 on ]-pi/2, pi/2[', expect: ['the restriction of t29 to ]-π/2, π/2[', 'Im_g = ℝ (g → +∞ at π/2⁻, g → -∞ at -π/2⁺)'] },
+    { line: 'Let a29(x) := abs(x)' },
+    { line: 'variations a29', expect: ['∂a29(x) |      −   ‖   +', 'Minimum of a29: 0, at x = 0.'] },
+    { line: 'Let j29 := ƒ(x ↦ x if x < 1, x - 2 otherwise)' },
+    { line: 'variations j29', expect: ['x       | -∞       0          1           2       +∞', 'j29     |      ↗   0   ↗      -1      ↗   0   ↗', 'Sign: j29 > 0 on ]0, 1[ ∪ ]2, +∞[; j29 < 0 on ]-∞, 0[ ∪ [1, 2[; j29 = 0 at x = 0, 2.'] },
+    { line: 'Let w29 := ƒ(x ↦ 1 if x < 0, 1 otherwise)' },
+    { line: 'variations w29', expect: ['Maximum of w29: 1, at every x ∈ ℝ.'] },
+    // Monotonicity: on a part of the start set, by the table.
+    { line: 'Let c29(x) := x^2' },
+    { line: 'why c29 is strictly increasing on [0, 3]', expect: ['True', 'c29 is strictly increasing on [0, 3]   [∂c29 > 0 on each interval of the table: c29 is strictly increasing on each, and continuous at their ends]'] },
+    { line: 'why c29 is increasing on RR', expect: ['False', 'c29 is not increasing on ℝ: c29(-2) = 4 > c29(-1) = 1, with -2 < -1   [∂c29 < 0 on ]-∞, 0[]'] },
+    { line: 'c29 is decreasing on ]-oo, 0] ?', expect: ['True'] },
+    { line: 'Let k29(x) := x^3' },
+    { line: 'why k29 is strictly increasing on RR', expect: ['True', 'except at 0 where it vanishes'] },
+    { line: 'why j29 is increasing on [0, 2]', expect: ['False', 'j29 is not increasing on [0, 2]: it jumps at 1 the wrong way'] },
+    { line: 'h29 is increasing on [0, 1] ?', error: ['[0, 1] is not a part of Src_h29 = ℝ₊*'] },
+    { line: 'Let n29 := fn(NN -> RR, x |-> x^2)' },
+    { line: 'variations n29', error: ['the points of ℕ are isolated: n29 has no table of variations'] },
+    { line: 'Let y29 in RR' },
+    { line: 'variations y29', error: ['y29 is not a function defined by a rule'] },
+    { line: 'variations(f29) + 1', error: ['is a statement of its own'] },
+    // Images of sin and cos.
+    { line: 'Let i29 := fn(x |-> cos(x))', expect: ['Let i29 := ƒ(ℝ → [-1, 1], x ↦ cos(x))', 'Im_i29 = [-1, 1]'] },
+    { line: 'Let j29b := fn(]0, pi[ -> RR, x |-> cos(x))', expect: ['Im_j29b = ]-1, 1['] },
+    { line: 'Let k29b(x) := 2sin(3x) + 1', expect: ['Im_k29b = [-1, 3]'] },
+    { line: 'Let m29 := fn([1, 2] -> RR, x |-> cos(x))', expect: ['Im_m29 = [cos(2), cos(1)]'] },
+    { line: 'i29([0, pi/3])', expect: ['[1/2, 1]'] },
+    // Periodic functions: the table on one period [-T/2, T/2], the extrema in families.
+    { line: 'Let p29 := fn(x |-> cos(x))' },
+    { line: 'variations p29', expect: [
+      'Variations of p29, on its start set ℝ: p29 is 2·π-periodic (p29(x + 2·π) = p29(x)), table on one period [-π, π]',
+      'x       | -π       -π/2       0       π/2       π',
+      'Local maxima 1 at x ∈ 2πℤ; local minima -1 at x ∈ 2πℤ + π.',
+      'Maximum of p29: 1, at x ∈ 2πℤ.',
+      'Minimum of p29: -1, at x ∈ 2πℤ + π.',
+    ] },
+    { line: 'max(p29)', expect: ['max(p29) = 1, at x ∈ 2πℤ'] },
+    { line: 'variations t29', expect: ['t29 is π-periodic (t29(x + π) = t29(x)), table on one period [-π/2, π/2]', 'No maximum and no minimum: Im_t29 = ℝ'] },
+    { line: 'Let c2_29(x) := cos(x)^2' },
+    { line: 'variations c2_29', expect: ['c2_29 is π-periodic', 'Minimum of c2_29: 0, at x ∈ πℤ + π/2.'] },
+    { line: 'Let w29b(x) := sin(2x) + cos(x)' },
+    { line: 'variations w29b', expect: ['Maximum of w29b: ≈ 1.760172593, at x ≈ 0.6348668711 (mod 2·π).'] },
+    { line: 'max(w29b)', error: ['a zero of ∂w29b found by nsolve: its exact value is not known (≈ 1.760172593)'] },
+    // Infinitely many zeros, one sign: one arrow.
+    { line: 'Let u29(x) := x + sin(x)' },
+    { line: 'variations u29', expect: ['∂u29 vanishes on 2πℤ + π without changing sign: u29 is strictly increasing on ℝ.', 'Im_u29 = ℝ'] },
+    { line: 'u29 is strictly increasing on RR ?', expect: ['True'] },
+    // Otherwise: a bounded interval is asked for.
+    { line: 'variations p29 on [0, +oo[', error: ['∂g vanishes on πℤ ∩ ℝ₊*, at infinitely many points: the table would never end (g = p29|_ℝ₊)', 'Give a bounded interval: "variations p29 on [0, 2·π]" for example'] },
+    { line: 'Let v29(x) := x*sin(x)' },
+    { line: 'variations v29', error: ['the zeros of ∂v29 on ℝ could not be found exactly, and nsolve needs a bounded interval', 'Give a bounded interval: "variations v29 on [-10, 10]" for example'] },
+    { line: 'variations v29 on [1, 6]', expect: ['Variations of g = v29|_[1, 6]', 'Local maximum ≈ 1.819705741 at x ≈ 2.028757838', 'Maximum of g: ≈ 1.819705741, at x ≈ 2.028757838.'] },
+  ],
+});
+
+scenarios.push({
+  name: '42. A space between two factors is a product',
+  steps: [
+    { line: 'Let x30 in RR' },
+    { line: '2 cos(x30)', expect: ['2·cos(x30)'] },
+    { line: 'pi cos(x30)', expect: ['π·cos(x30)'] },
+    { line: 'Let a30 in RR' },
+    { line: 'Let b30 in RR' },
+    { line: 'a30 b30 = b30*a30 ?', expect: ['True'] },
+    { line: 'a30b30', error: ['a30b30 is not declared'] },
+    // Spaced, a product like ·, from left to right; glued, a coefficient.
+    { line: '1/2 x30^2 = x30^2/2 ?', expect: ['True'] },
+    { line: '1/2x30', error: ['division needs 2·x30 ≠ 0'] },
+    { line: 'x30 -a30 = x30 - a30 ?', expect: ['True'] },
+    { line: '2 (x30 + 1) = 2x30 + 2 ?', expect: ['True'] },
+    { line: '3 ∈ 2 ZZ + 1 ?', expect: ['True'] },
+    { line: 'Let f30(t) := 2 cos(t) + t', expect: ['Let f30 := ƒ(ℝ → ℝ, t ↦ 2·cos(t) + t)'] },
+    { line: 'f30 (0)', expect: ['2'] },
+    { line: 'Let p30 := ƒ(t ↦ t^2 if t < 0, -t otherwise)', expect: ['t ↦ t^2 if t < 0, -t otherwise'] },
+    { line: 'Let y30 in RR st y30 > 0', expect: ['Let y30 ∈ ℝ such that y30 > 0'] },
+    { line: 'variations f30 on [0, 1]', expect: ['the restriction of f30 to [0, 1]'] },
+    // Refused, with a message.
+    { line: '2 3', error: ['two numbers side by side: write 2·3 for a product, or one number without the space'] },
+    { line: 'cos x30', error: ['cos x30: write cos(x30), the argument in parentheses'] },
+    { line: 'Let g30(t) := t^2' },
+    { line: 'f30 g30', error: ['two functions side by side have no meaning yet (the composition will be written ∘)'] },
+    { line: 'RR ZZ', error: ['two sets side by side have no meaning (there is no Cartesian product yet)'] },
+  ],
+});
+
+scenarios.push({
+  name: '43. The study of a function in about f, all',
+  steps: [
+    { line: 'Let f31(x) := x^3 - 3x + 1' },
+    { line: 'about f31', expect: ['D_f31 = ℝ', 'Tgt_f31 = ℝ', 'Im_f31 = not computed'], noOutput: ['Variations'] },
+    { line: 'about f31, all', expect: [
+      'Im_f31 = ℝ   [from the table of variations]',
+      'Neither even nor odd: f31(-1) = 3, while f31(1) = -1',
+      'Differentiable on ℝ   [∂f31]',
+      'Variations: increasing on ]-∞, -1], decreasing on [-1, 1], increasing on [1, +∞[',
+      'Sign: f31 > 0 on ]-1.879385242, 0.3472963553[ ∪ ]1.532088886, +∞[',
+      'Local maximum 3 at x = -1; local minimum -1 at x = 1.',
+      'No maximum: not bounded above (f31 → +∞ at +∞).',
+      'Not bounded.',
+    ], noOutput: ['Im_f31 = not computed'] },
+    { line: 'Let q31(x) := 1/(1 + x^2)' },
+    { line: 'about q31, all', expect: [
+      'Even: q31(-x) = q31(x) for every x ∈ D_q31   [D_q31 is symmetric about 0, and q31(-x) - q31(x) simplifies to 0 (Giac)]',
+      'Maximum 1, at x = 0: q31 is bounded above by 1.',
+      'No minimum: inf Im_q31 = 0 is not reached (q31 → 0 at -∞ and at +∞); q31 is bounded below by 0.',
+      'Bounded: 0 < q31(x) ≤ 1 for every x ∈ D_q31.',
+    ] },
+    { line: 'Let c31(x) := cos(x)' },
+    { line: 'about c31, all', expect: ['Variations: c31 is 2·π-periodic; on one period, increasing on [-π, 0], decreasing on [0, π]', 'Maximum 1, at x ∈ 2πℤ: c31 is bounded above by 1.', 'Bounded: -1 ≤ c31(x) ≤ 1 for every x ∈ D_c31.'] },
+    { line: 'Let r31(x) := 1/x' },
+    { line: 'about r31, all', expect: ['Odd: r31(-x) = -r31(x) for every x ∈ D_r31', 'Differentiable on ℝ*   [∂r31]'] },
+    { line: 'Let s31 := fn([0, 1] -> RR, x |-> sqrt(x))' },
+    { line: 'about s31, all', expect: ['Neither even nor odd: D_s31 = [0, 1] is not symmetric about 0', 'Differentiable on ]0, 1], not at 0   [∂s31]', 'Bounded: 0 ≤ s31(x) ≤ 1 for every x ∈ D_s31.'] },
+    { line: 'Let a31(x) := abs(x)' },
+    { line: 'about a31, all', expect: ['Differentiable on ℝ*, not at 0   [∂a31]', 'Minimum 0, at x = 0: a31 is bounded below by 0.', 'Not bounded: bounded below only.'] },
+    { line: 'Let v31(x) := x*sin(x)' },
+    { line: 'about v31, all', expect: ['Even: v31(-x) = v31(x)', 'Variations: not computed (the zeros of ∂v31 on ℝ could not be found exactly, and nsolve needs a bounded interval)'] },
+  ],
+});
+
+scenarios.push({
+  name: '44. nsolve: x isolated from c·x + h = 0 gives the interval to search',
+  steps: [
+    { line: 'Let x32 in RR' },
+    { line: 'solve x32 + cos(x32) = 0', error: ['solved exactly for now; nsolve x32 + cos(x32) = 0 gives certified decimal solutions'] },
+    { line: 'nsolve x32 + cos(x32) = 0', expect: ['x32 ∈ {-0.7390851332}', 'with φ(x32) = x32 + cos(x32)]', 'search in [-1, 1]   [From x32 = -cos(x32), and -cos(x32) lies in [-1, 1]]'] },
+    { line: 'nsolve 2x32 - sin(x32) = 1', expect: ['x32 ∈ {0.8878622116}', 'search in [0, 1]   [From x32 = sin(x32)/2 + 1/2, and sin(x32)/2 + 1/2 lies in [0, 1]]'] },
+    { line: 'nsolve x32 + cos(x32) > 0', expect: ['x32 ∈ ]-0.7390851332, +∞['] },
+  ],
+});
+
+scenarios.push({
+  name: '45. Graphs, drawn in the notebook',
+  steps: [
+    { line: 'Let f33(x) := x^3 - 3x + 1' },
+    { line: 'graph f33', expect: ['Graph of f33, for x ∈ [-3, 3]: drawn in the notebook'] },
+    { line: 'Let c33(x) := cos(x)' },
+    { line: 'graph c33', expect: ['Graph of c33, for two periods, x ∈ [-2·π, 2·π]: drawn in the notebook'] },
+    { line: 'Let h33(x) := ln(x)' },
+    { line: 'graph(h33, on [0, 3])', expect: ['Graph of g = ƒ([0, 3] → ℝ, x ↦ ln(x)), for x ∈ [0, 3]: drawn in the notebook'] },
+    { line: 'graph(f33) + 1', error: ['is a statement of its own'] },
+  ],
+});
+
+scenarios.push({
+  name: '46. approx(variations(f), n): the table in decimals',
+  steps: [
+    { line: 'Let f34 := fn([-10, 10] -> RR, x |-> 3x^2 + 7cos(x) - exp(x))' },
+    { line: 'variations f34', expect: ['Maximum of f34: 300 + 7·cos(-10) - exp(-10), at x = -10.', 'Minimum of f34: 7·cos(10) - exp(10) + 300, at x = 10.'] },
+    { line: 'approx(variations(f34))', expect: ['values approximated, 10 significant digits', 'Maximum of f34: 294.1264539, at x = -10.', 'Minimum of f34: -21732.3393, at x = 10.'] },
+    { line: 'approx(variations(f34), 4)', expect: ['Maximum of f34: 294.1, at x = -10.', 'Minimum of f34: -21730, at x = 10.'] },
+    { line: 'Let c34(x) := cos(x)' },
+    { line: 'approx(variations(c34), 3)', expect: ['x       | -3.14       -1.57       0       1.57       3.14', 'Minimum of c34: -1, at x ∈ 2πℤ + 3.14.'] },
+    { line: 'Let w34(x) := sin(2x) + cos(x)' },
+    { line: 'approx(variations(w34), 4)', expect: ['Maximum of w34: 1.76, at x ∈ 2πℤ + 0.6349.'] },
+    { line: 'approx(variations(c34), 0)', error: ['the number of significant digits must be an integer from 1 to 1000'] },
+  ],
+});
+
+scenarios.push({
+  name: '47. Asymptotes and parabolic branches',
+  steps: [
+    { line: 'Let f35(x) := (2x^2 + 3x - 1)/(x - 1)' },
+    { line: 'asymptotes f35', expect: [
+      'Vertical asymptote x = 1   [an infinite limit: f35 → -∞ at 1⁻, f35 → +∞ at 1⁺]',
+      'Oblique asymptote y = 2·x + 5 at -∞, the curve below it',
+      'Oblique asymptote y = 2·x + 5 at +∞, the curve above it',
+    ] },
+    { line: 'Let r35(x) := 1/x' },
+    { line: 'asymptotes r35', expect: ['Horizontal asymptote y = 0 at -∞, the curve below it', 'Horizontal asymptote y = 0 at +∞, the curve above it'] },
+    { line: 'Let e35(x) := exp(x)' },
+    { line: 'asymptotes e35', expect: ['Horizontal asymptote y = 0 at -∞, the curve above it', 'Parabolic branch of direction (Oy) at +∞ (e35(x)/x → +∞)'] },
+    { line: 'Let s35(x) := sqrt(x)' },
+    { line: 'asymptotes s35', expect: ['Parabolic branch of direction (Ox) at +∞ (s35(x)/x → 0)'] },
+    { line: 'Let u35(x) := x + sqrt(x)' },
+    { line: 'asymptotes u35', expect: ['Parabolic branch of direction y = x at +∞ (u35(x)/x → 1, u35(x) - x → +∞)'] },
+    { line: 'Let w35(x) := x + 1/x' },
+    { line: 'asymptotes w35', expect: ['Oblique asymptote y = x at -∞, the curve below it', 'Oblique asymptote y = x at +∞, the curve above it'] },
+    { line: 'Let t35(x) := tan(x)' },
+    { line: 'asymptotes t35', expect: ['Asymptotes of t35 (t35 is π-periodic):', 'Vertical asymptote x ∈ πℤ + π/2'] },
+    { line: 'Let k35 := fn([0, 1] -> RR, x |-> x^2)' },
+    { line: 'asymptotes k35', expect: ['Asymptotes of k35: none (no infinite limit, and no end at ±∞)'] },
+    { line: 'Let a35(x) := (x^3 + 1)/(x^2 + 1)' },
+    { line: 'about a35, all', expect: ['Local maximum 1 at x = 0;', 'Oblique asymptote y = x at -∞, the curve above it.', 'Oblique asymptote y = x at +∞, the curve below it.'] },
+    { line: 'asymptotes(f35) + 1', error: ['is a statement of its own'] },
+  ],
+});
+
+scenarios.push({
+  name: '48. f is even, f is odd',
+  steps: [
+    { line: 'Let f36(x) := x^2 + cos(x)' },
+    { line: 'why f36 is even', expect: ['True', 'f36 is even: f36(-x) = f36(x) for every x ∈ D_f36   [D_f36 is symmetric about 0, and f36(-x) - f36(x) simplifies to 0 (Giac)]'] },
+    { line: 'why f36 is odd', expect: ['False', 'f36 is not odd   [f36(-1) = cos(1) + 1 ≠ -f36(1) = -cos(1) - 1]'] },
+    { line: 'Let g36(x) := x^3 - x' },
+    { line: 'g36 is odd ?', expect: ['True'] },
+    { line: 'why g36 is even', expect: ['False', 'g36 is not even   [g36(-2) = -6 ≠ g36(2) = 6]'] },
+    { line: 'Let s36 := fn([0, 1] -> RR, x |-> x)' },
+    { line: 'why s36 is even', expect: ['False', 's36 is not even   [D_s36 = [0, 1] is not symmetric about 0]'] },
+    { line: 'Let r36(x) := 1/x' },
+    { line: 'r36 is odd ?', expect: ['True'] },
+  ],
+});
+
+scenarios.push({
+  name: '49. f is bounded (above, below, on I), f is periodic',
+  steps: [
+    { line: 'Let q37(x) := 1/(1 + x^2)' },
+    { line: 'why q37 is bounded', expect: ['True', 'q37 is bounded: 0 < q37(x) ≤ 1 for every x ∈ D_q37'] },
+    { line: 'Let f37(x) := x^3 - 3x + 1' },
+    { line: 'why f37 is bounded', expect: ['False', 'f37 is not bounded above   [f37 → +∞ at +∞]'] },
+    { line: 'why f37 is bounded on [-2, 2]', expect: ['True', 'f37 is bounded on [-2, 2]: -1 ≤ f37(x) ≤ 3 for every x ∈ [-2, 2]'] },
+    { line: 'Let e37(x) := exp(x)' },
+    { line: 'why e37 is bounded below', expect: ['True', 'e37 is bounded below: e37(x) > 0 for every x ∈ D_e37   [inf Im_e37 = 0, not reached: e37 → 0 at -∞]'] },
+    { line: 'e37 is bounded above ?', expect: ['False'] },
+    { line: 'Let w37(x) := sin(2x) + cos(3x)' },
+    { line: 'why w37 is periodic', expect: ['True', 'w37 is 2·π-periodic: w37(x + 2·π) = w37(x) for every x ∈ D_w37'] },
+    { line: 'why f37 is periodic', expect: ['False', 'f37 is not periodic   [f37 → -∞ at -∞, and f37 is not constant; a periodic function with a limit at ±∞ is constant]'] },
+    { line: 'Let k37 := fn([0, 1] -> RR, x |-> x)' },
+    { line: 'why k37 is periodic', expect: ['False', '[0, 1] is bounded below: for T > 0, x - m·T leaves it for m large enough'] },
+    { line: 'Let t37(x) := tan(x)' },
+    { line: 't37 is periodic ?', expect: ['True'] },
+    { line: 't37 is bounded ?', expect: ['False'] },
+  ],
+});
+
+scenarios.push({
+  name: '50. f is continuous, f is differentiable (on its start set, or on I)',
+  steps: [
+    { line: 'Let f38(x) := x^3 - 3x + 1' },
+    { line: 'why f38 is continuous', expect: ['True', 'f38 is continuous on its start set ℝ: it is differentiable at every point of it'] },
+    { line: 'f38 is differentiable ?', expect: ['True'] },
+    { line: 'Let a38(x) := abs(x)' },
+    { line: 'why a38 is continuous', expect: ['True', 'differentiable except at finitely many points, where its limits on each side equal its value'] },
+    { line: 'why a38 is differentiable', expect: ['False', 'a38 is not differentiable on its start set ℝ   [not at 0 (Src_∂a38 = ℝ*)]'] },
+    { line: 'a38 is differentiable on [1, 2] ?', expect: ['True'] },
+    { line: 'Let j38 := ƒ(x ↦ x if x < 1, x - 2 otherwise)' },
+    { line: 'why j38 is continuous', expect: ['False', 'j38 is not continuous on its start set ℝ: not at 1   [j38(1) = -1, limits 1 on the left and -1 on the right]'] },
+    { line: 'j38 is continuous on [2, 5] ?', expect: ['True'] },
+    { line: 'Let r38 := fn(RR -> RR, x |-> 1/x)' },
+    { line: 'why r38 is continuous', expect: ['False', 'r38 is not defined at 0, in ℝ (D_r38 = ℝ*)'] },
+    { line: 'Let s38 := fn([0, 1] -> RR, x |-> sqrt(x))' },
+    { line: 's38 is continuous ?', expect: ['True'] },
+    { line: 'why s38 is differentiable', expect: ['False', 'not at 0 (Src_∂s38 = ]0, 1])'] },
+  ],
+});
+
+scenarios.push({
+  name: '51. Injective, surjective, bijective; monotonic, constant; continuous and differentiable at a point',
+  steps: [
+    { line: 'Let p39 := fn(RR -> RR, x |-> x^2)' },
+    { line: 'why p39 is injective', expect: ['False', 'p39 is not injective: p39(-1) = p39(1) = 1   [solutions of p39(x) = 1]'] },
+    { line: 'why p39 is surjective', expect: ['False', 'p39 is not surjective: -1 ∈ Tgt_p39 = ℝ but -1 ∉ Im_p39 = ℝ₊'] },
+    { line: 'p39 is bijective ?', expect: ['False'] },
+    { line: 'Let c39(x) := x^3 + x' },
+    { line: 'c39 is bijective ?', expect: ['True'] },
+    { line: 'Let s39(x) := sin(x)' },
+    { line: 'why s39 is injective', expect: ['False', 's39 is not injective: s39(x) = s39(x + 2·π) for every x ∈ D_s39'] },
+    { line: 'Let r39 := fn(RR* -> RR, x |-> 1/x)' },
+    { line: 'r39 is injective ?', expect: ['True'] },
+    { line: 'why r39 is surjective', expect: ['False', '0 ∈ Tgt_r39 = ℝ but 0 ∉ Im_r39 = ℝ*'] },
+    { line: 'p39 is monotonic on [0, 2] ?', expect: ['True'] },
+    { line: 'why p39 is monotonic on [-1, 2]', expect: ['False', 'p39 is not monotonic on [-1, 2]: neither increasing nor decreasing'] },
+    { line: 'why p39 is constant on [0, 1]', expect: ['False', 'p39 is not constant on [0, 1]: p39(1/4) = 1/16 ≠ p39(1/2) = 1/4'] },
+    { line: 'Let j39 := ƒ(x ↦ x if x < 1, x - 2 otherwise)' },
+    { line: 'why j39 is continuous at 1', expect: ['False', 'j39 is not continuous at 1: j39(1) = -1, but j39 → 1 at 1⁻'] },
+    { line: 'j39 is continuous at 0 ?', expect: ['True'] },
+    { line: 'Let a39(x) := abs(x)' },
+    { line: 'why a39 is differentiable at 0', expect: ['False', 'not differentiable at 0   [The rate has different limits: -1 on the left, 1 on the right]'] },
+    { line: 'why a39 is differentiable at 2', expect: ['True', 'a39 is differentiable at 2: ∂a39(2) = 1'] },
+    { line: 'Let h39(x) := ln(x)' },
+    { line: 'why h39 is continuous at 0', expect: ['False', 'h39 is not continuous at 0: it is not defined there'] },
+  ],
+});
+
+scenarios.push({
+  name: '52. Rules by pieces: parity and injectivity',
+  steps: [
+    { line: 'Let p40 := ƒ(x ↦ x if x < 0, -x otherwise)' },
+    { line: 'why p40 is even', expect: ['True', 'p40 is even: p40(-x) = p40(x) for every x ∈ D_p40   [D_p40 is symmetric about 0, and p40(-x) = p40(x) on each piece]'] },
+    { line: 'why p40 is odd', expect: ['False', 'p40 is not odd   [p40(-1) = -1 ≠ -p40(1) = 1]'] },
+    { line: 'why p40 is injective', expect: ['False', 'p40 is not injective: p40(-1) = p40(1) = -1'] },
+    { line: 'Let q40 := ƒ(x ↦ x^2 if x < 0, -x^2 otherwise)' },
+    { line: 'q40 is odd ?', expect: ['True'] },
+    { line: 'Let j40 := ƒ(x ↦ x if x < 1, x - 2 otherwise)' },
+    { line: 'why j40 is even', expect: ['False', 'j40 is not even   [j40(-2) = -2 ≠ j40(2) = 0]'] },
+    { line: 'why j40 is injective', expect: ['False', 'j40 is not injective: j40(-1) = j40(1) = -1'] },
+    { line: 'Let k40 := ƒ(x ↦ x if x < 0, x + 1 otherwise)' },
+    { line: 'k40 is injective ?', expect: ['True'] },
+    { line: 'about p40, all', expect: ['Even: p40(-x) = p40(x) for every x ∈ D_p40'] },
+  ],
+});
+
+scenarios.push({
+  name: '53. Zeros of f on the arrows of the table, the sign of f, and the sign questions',
+  steps: [
+    { line: 'Let g41(x) := x^2 - 4' },
+    { line: 'variations g41', expect: [
+      'x       | -∞       -2       0        2       +∞',
+      'g41     |      ↘   0    ↘        ↗   0   ↗',
+      'Sign: g41 > 0 on ]-∞, -2[ ∪ ]2, +∞[; g41 < 0 on ]-2, 2[; g41 = 0 at x = -2, 2.',
+    ] },
+    { line: 'Let h41(x) := ln(x)' },
+    { line: 'variations h41', expect: ['x       | 0        1       +∞', 'Sign: h41 > 0 on ]1, +∞[; h41 < 0 on ]0, 1[; h41 = 0 at x = 1.'] },
+    { line: 'Let e41(x) := x*exp(x)' },
+    { line: 'variations e41', expect: ['Sign: e41 > 0 on ℝ₊*; e41 < 0 on ]-∞, 0[; e41 = 0 at x = 0.'] },
+    { line: 'about g41, all', expect: ['Variations: decreasing on ]-∞, 0], increasing on ℝ₊', 'Sign: g41 > 0 on ]-∞, -2[ ∪ ]2, +∞[; g41 < 0 on ]-2, 2[; g41 = 0 at x = -2, 2.'] },
+    { line: 'Let q41(x) := 1/(1 + x^2)' },
+    { line: 'why q41 is positive', expect: ['True', 'q41(x) > 0 for every x ∈ D_q41   [Sign: q41 > 0 on ℝ.]'] },
+    { line: 'why g41 is positive', expect: ['False', 'g41 is not positive: g41(-2) = 0'] },
+    { line: 'g41 is negative on ]-2, 2[ ?', expect: ['True'] },
+    { line: 'g41 is nonpositive on [-2, 2] ?', expect: ['True'] },
+    { line: 'g41 is negative on [-2, 2] ?', expect: ['False'] },
+    { line: 'Let x41 in RR' },
+    { line: 'solve ln(x41) = 0', expect: ['x41 ∈ {1}', 'ln(x41) = 0 ⇔ x41 = ⅇ^0   [Inverse of ln: ln(u) = k ⇔ u = ⅇ^k]'] },
+    { line: 'solve 2ln(x41) - 1 = 0', expect: ['x41 ∈ {ⅇ^(1/2)}'] },
+    { line: 'solve exp(2x41 + 1) = 3', expect: ['x41 ∈ {(ln(3) - 1)/2}'] },
+    { line: 'solve exp(x41) = -1', expect: ['x41 ∈ ∅'] },
+    { line: 'solve sqrt(x41 + 1) = 3', expect: ['x41 ∈ {8}'] },
+    { line: 'solve (x41^2 - 1)*exp(x41) = 0', expect: ['x41 ∈ {-1, 1}', 'Zero product rule; exp(x41) does not vanish'] },
+  ],
+});
+
 async function main(): Promise<void> {
   useNodeGiac();
   let failures = 0;

@@ -12,10 +12,14 @@
     'Let', 'Assume', 'Theorem', 'Unset', 'why', 'Why', 'is', 'in', 'notin', 'subset', 'subseteq', 'subsetneq',
     'and', 'or', 'not', 'such', 'that', 'st', 'over', 'forall', 'forward', 'approx', 'pi',
     'sqrt', 'exp', 'ln', 'sin', 'cos', 'tan', 'abs', 'arcsin', 'arccos', 'arctan', 'asin', 'acos', 'atan', 'round', 'floor', 'ceil', 'union', 'inter',
-    'solve', 'nsolve', 'for', 'oo', 'fn', 'within', 'dom', 'im', 'src', 'tgt', 'if', 'otherwise', 'lim', 'derivative', 'deriv',
+    'solve', 'nsolve', 'for', 'oo', 'fn', 'within', 'dom', 'im', 'src', 'tgt', 'if', 'otherwise', 'lim', 'derivative', 'deriv', 'variations', 'max', 'min', 'increasing', 'decreasing', 'strictly', 'on', 'graph', 'asymptotes', 'bounded', 'above', 'below', 'monotonic', 'constant', 'at', 'positive', 'negative', 'nonnegative', 'nonpositive',
   ]);
   const op = (o, ...args) => ({ t: 'op', op: o, args });
   const fold = (head, tail) => tail.reduce((l, [o, r]) => op(o, l, r), head);
+  /** Products written with a space (jmul) as plain products, where no object is known (theorems). */
+  const plainProducts = (t) => t.t === 'op' ? { ...t, op: t.op === 'jmul' ? 'mul' : t.op, args: t.args.map(plainProducts) } : t;
+  /** The last number of a product or quotient written on its left: 3 in 1/3, to refuse "1/3 4". */
+  const endsWithNumber = (t) => t.t === 'num' || (t.t === 'op' && ['mul', 'div', 'jmul'].includes(t.op) && endsWithNumber(t.args[t.args.length - 1]));
   const ZERO = { t: 'num', p: 0n, q: 1n };
   const INF = op('inf');
   const R = { t: 'set', name: 'R' };
@@ -60,6 +64,9 @@ Statement
   / FactorStatement
   / SolveStatement
   / NSolveStatement
+  / VariationsStatement
+  / GraphStatement
+  / AsymptotesStatement
   / Query
   / Evaluate
 
@@ -91,7 +98,7 @@ AssumeStatement
 // Theorem id "Name in words" (forward): ∀ …, statement. The name is optional.
 TheoremStatement
   = "Theorem" __ name:Ident _ title:TheoremTitle? _ fwd:("(" _ "forward" _ ")")? _ ":" _ Forall _ vars:TheoremVars body:Prop
-    { return { kind: 'theorem', name, title, forward: fwd !== null, vars, body }; }
+    { return { kind: 'theorem', name, title, forward: fwd !== null, vars, body: plainProducts(body) }; }
 
 TheoremTitle
   = '"' text:$[^"]+ '"' { return text.trim(); }
@@ -121,6 +128,22 @@ FactorStatement
 SolveStatement
   = "solve" __ prop:SolveTarget unknown:(__ "for" __ @Ident)?
     { return { kind: 'solve', prop, unknown: unknown ?? null }; }
+
+// variations f [on I]: the table of variations of f, on its start set (or on I:
+// a restriction when I ⊆ Src_f, an extension otherwise, said so).
+VariationsStatement
+  = "variations" __ f:Term on:(__ "on" __ @Term)? _ !.
+    { return { kind: 'eval', expr: op('variations', f, on ?? op('keep')) }; }
+
+// asymptotes f [on I]: vertical, horizontal and oblique asymptotes, parabolic branches.
+AsymptotesStatement
+  = "asymptotes" __ f:Term on:(__ "on" __ @Term)? _ !.
+    { return { kind: 'eval', expr: op('asymptotes', f, on ?? op('keep')) }; }
+
+// graph f [on I]: the graph of f, drawn in the notebook (from its table of variations).
+GraphStatement
+  = "graph" __ f:Term on:(__ "on" __ @Term)? _ !.
+    { return { kind: 'eval', expr: op('graph', f, on ?? op('keep')) }; }
 
 // nsolve P [for x] [, n]: certified decimal solutions, n significant digits (10 by default).
 NSolveStatement
@@ -165,6 +188,26 @@ Relation
   // A chain: -π < Im(z) ≤ π is -π < Im(z) ∧ Im(z) ≤ π.
   = l:Term _ o:RelOp _ m:Term _ o2:RelOp _ r:Term { return op('and', op(o, l, m), op(o2, m, r)); }
   / l:Term _ o:RelOp _ r:Term { return op(o, l, r); }
+  // f is increasing on I, f is strictly decreasing on I: decided by the sign of ∂f.
+  // f is monotonic on I (increasing or decreasing), f is constant on I.
+  / f:Term __ "is" __ strict:("strictly" __)? dir:("increasing" / "decreasing" / "monotonic" / "constant") !IdentChar __ "on" __ I:Term
+    { return op('monotone', f, I, { t: 'num', p: dir === 'increasing' ? 1n : dir === 'decreasing' ? -1n : dir === 'monotonic' ? 2n : 0n, q: 1n }, { t: 'num', p: strict ? 1n : 0n, q: 1n }); }
+  // f is positive [on I] (> 0), negative (< 0), nonnegative (≥ 0), nonpositive (≤ 0).
+  / f:Term __ "is" __ k:("positive" / "negative" / "nonnegative" / "nonpositive") !IdentChar I:(__ "on" __ @Term)?
+    { return op('signed', f, I ?? op('keep'), { t: 'num', p: k === 'positive' ? 1n : k === 'negative' ? -1n : k === 'nonnegative' ? 2n : -2n, q: 1n }); }
+  // f is continuous at a, f is differentiable at a.
+  / f:Term __ "is" __ k:("continuous" / "differentiable") !IdentChar __ "at" __ a:Term
+    { return op('regularAt', f, a, { t: 'num', p: k === 'continuous' ? 0n : 1n, q: 1n }); }
+  // f is continuous [on I], f is differentiable [on I]: on all of its start set (or of I).
+  / f:Term __ "is" __ k:("continuous" / "differentiable") !IdentChar __ "on" __ I:Term
+    { return op('regular', f, I, { t: 'num', p: k === 'continuous' ? 0n : 1n, q: 1n }); }
+  // f is bounded [above / below] [on I]: decided by the table of variations.
+  / f:Term __ "is" __ "bounded" !IdentChar dir:(__ @("above" / "below") !IdentChar)? I:(__ "on" __ @Term)?
+    {
+      // Plainly "f is bounded": the property of the theorems too (a declared f), decided by the table for a rule.
+      if (!dir && !I) return op('is:bounded', f);
+      return op('bounded', f, I ?? op('keep'), { t: 'num', p: dir === 'above' ? 1n : dir === 'below' ? -1n : 0n, q: 1n });
+    }
   / t:Term __ "is" __ p:Ident { return op('is:' + p, t); }
 
 SubsetOp
@@ -204,14 +247,25 @@ AddOp
   / ("∖" / "\\") { return 'setminus'; }
 
 // * · / and ∩ intersection (binds tighter than ∪, as usual).
+// A space between two factors is a product too, as on paper: 2 cos(x), π cos(x), a b
+// (ab is a name). Read like ·, from left to right: 1/2 y is (1/2)·y, while 1/2y,
+// glued, is 1/(2·y). Not before - or + (x -y is a subtraction) nor |.
 Multiplicative
-  = h:Factor t:(_ o:MulOp _ r:Factor { return [o, r]; })*
-    { return fold(h, t); }
+  = h:Factor t:(_ o:MulOp _ r:Factor { return [o, r]; } / __ ![−\-+|] r:Factor { return ['jmul', r]; })*
+    {
+      let l = h;
+      for (const [o, r] of t) {
+        if (o === 'jmul' && r.t === 'num' && endsWithNumber(l)) error(`two numbers side by side: write ${text().trim().split(/\s+/).slice(-2).join('·')} for a product, or one number without the space`);
+        l = op(o, l, r);
+      }
+      return l;
+    }
 
 // A coefficient of a constant is written as on paper: 2ⅈ, √3ⅈ, (1 + √2)ⅈ, 2π, 3ⅇ, πⅈ.
 Factor
   = u:Unary cs:(_ @Constant)* r:(&{ return cs.length > 0 || isConstant(u); } &"√" @Power)? s:(_ @SetConst)? {
       // 2ⅈ, ⅈπ; a radical right after a constant multiplies it: ⅈ√3, 2ⅈ√3.
+      if (s && u.t === 'set') error(`${text().trim()}: two sets side by side have no meaning (there is no Cartesian product yet); write them with ∩, ∪ or +`);
       const c = cs.reduce((t, c) => op('mul', t, c), u);
       const t = r ? op('mul', c, r) : c;
       return s ? op('mul', t, s) : t; // 2ℤ, ⅈℝ₊, πℤ: a multiple of a set
@@ -264,6 +318,8 @@ Primary
   // ⅇ: Euler's number (e is left free for the user's own objects, as i is for ⅈ).
   / "ⅇ" { return op('euler'); }
   / name:BuiltinName _ "(" _ a:Term _ ")" { return op('fn:' + name, a); }
+  // cos x: the argument goes in parentheses (cos x y would be ambiguous).
+  / name:BuiltinName __ &[a-zA-Z0-9πⅇⅈ√] arg:$[^ \t+\-*/·)=<>,]+ { error(`${name} ${arg}: write ${name}(${arg}), the argument in parentheses`); }
   // round / floor / ceil (e, n): exact rounding at the n-th decimal place (0 by default).
   / name:RoundingName _ "(" _ a:Term places:(_ "," _ @Term)? _ ")"
     { return op('fn:' + name, a, places ?? { t: 'num', p: 0n, q: 1n }); }
@@ -325,6 +381,12 @@ Primary
   / "Tgt_" name:Ident { return op('tgtof', { t: 'sym', name }); }
   / "src" _ "(" _ f:Term _ ")" { return op('srcof', f); }
   / "tgt" _ "(" _ f:Term _ ")" { return op('tgtof', f); }
+  // variations(f), variations(f, on I): the table of variations (a statement of its own).
+  / "variations" _ "(" _ f:Term on:(_ "," _ "on" __ @Term)? _ ")" { return op('variations', f, on ?? op('keep')); }
+  / "graph" _ "(" _ f:Term on:(_ "," _ "on" __ @Term)? _ ")" { return op('graph', f, on ?? op('keep')); }
+  / "asymptotes" _ "(" _ f:Term on:(_ "," _ "on" __ @Term)? _ ")" { return op('asymptotes', f, on ?? op('keep')); }
+  // max(f), min(f), max(f, I), min(f, I): the extremum of a function, on its start set or on I.
+  / m:("max" / "min") !IdentChar _ "(" _ f:Term on:(_ "," _ @Term)? _ ")" { return op(m === 'max' ? 'fmax' : 'fmin', f, on ?? op('keep')); }
   // lim(g, x → a), lim(g, x → a⁺), lim(g, x → -∞); lim(f, a) for a function.
   / "lim" _ "(" _ g:Term _ "," _ x:Ident _ Arrow _ p:LimitPoint _ ")" { return op('lim', g, { t: 'sym', name: x }, p[0], p[1]); }
   / "lim" _ "(" _ f:Term _ "," _ p:LimitPoint _ ")" { return op('limf', f, p[0], p[1]); }

@@ -14,7 +14,7 @@
  * rules do not apply (√ or |·| at 0, the junction of two pieces), the rate
  * itself is examined.
  */
-import { derivativeOf, evaluate } from '../cas/giac';
+import { derivativeOf, differenceIsZero, evaluate } from '../cas/giac';
 import { parseStatement } from '../syntax/parse';
 import { S4MError } from './errors';
 import { FunctionsEngine } from './engine-functions';
@@ -29,13 +29,13 @@ import { fold, key, op, show, symbolsOf, type Term } from './terms';
 
 const ZERO: Term = { t: 'num', p: 0n, q: 1n };
 const R: Term = { t: 'set', name: 'R' };
-const note = (text: string, label: string, children: Proof[] = []): Proof => ({ prop: ZERO, text, kind: 'decider', label, children });
+export const note = (text: string, label: string, children: Proof[] = []): Proof => ({ prop: ZERO, text, kind: 'decider', label, children });
 
 /** The rule's variable as an object (for Giac), and back. */
-const toSym = (t: Term, x: string): Term => (t.t === 'var' && t.name === x ? { t: 'sym', name: x } : t.t === 'op' ? { ...t, args: t.args.map((a) => toSym(a, x)) } : t);
-const toVar = (t: Term, x: string): Term => (t.t === 'sym' && t.name === x ? { t: 'var', name: x } : t.t === 'op' ? { ...t, args: t.args.map((a) => toVar(a, x)) } : t);
+export const toSym = (t: Term, x: string): Term => (t.t === 'var' && t.name === x ? { t: 'sym', name: x } : t.t === 'op' ? { ...t, args: t.args.map((a) => toSym(a, x)) } : t);
+export const toVar = (t: Term, x: string): Term => (t.t === 'sym' && t.name === x ? { t: 'var', name: x } : t.t === 'op' ? { ...t, args: t.args.map((a) => toVar(a, x)) } : t);
 
-const isInf = (t: Term): 0 | 1 | -1 => (t.t === 'op' && t.op === 'inf' ? 1 : t.t === 'op' && t.op === 'neg' && t.args[0].t === 'op' && t.args[0].op === 'inf' ? -1 : 0);
+export const isInf = (t: Term): 0 | 1 | -1 => (t.t === 'op' && t.op === 'inf' ? 1 : t.t === 'op' && t.op === 'neg' && t.args[0].t === 'op' && t.args[0].op === 'inf' ? -1 : 0);
 
 /** What a derivative records beyond its rule: its image when it was computed. */
 interface Derived { image: Term | null }
@@ -148,7 +148,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
   }
 
   /** The function a term stands for (a name defined by a rule, ƒ(…), a restriction), or null. */
-  private asFunction(f: Term): Lambda | null {
+  protected asFunction(f: Term): Lambda | null {
     if (isLambda(f)) return f;
     if (f.t === 'sym') {
       const info = this.kb.symbols.get(f.name);
@@ -189,7 +189,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
   }
 
   /** The rule that applies on each side of a point (a function by pieces), as an expression in x. */
-  private async pieceNear(fn: Lambda, x: string, point: Term): Promise<(side: -1 | 1) => Term> {
+  protected async pieceNear(fn: Lambda, x: string, point: Term): Promise<(side: -1 | 1) => Term> {
     const { body } = partsOf(fn);
     if (body.t !== 'op' || body.op !== 'pieces') return () => toSym(body, x);
     const pieces = this.pieceConditions(body.args);
@@ -206,7 +206,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
    * The set of the x that satisfy each condition (of pieces), solved with x as a
    * fresh object of ℝ; null for a condition that could not be solved.
    */
-  private async pieceSets(conditions: Term[], x: string): Promise<(Term | null)[]> {
+  protected async pieceSets(conditions: Term[], x: string): Promise<(Term | null)[]> {
     const saved = this.kb.clone();
     let fresh = `${x}_`;
     while (this.kb.symbols.has(fresh)) fresh += '_';
@@ -226,7 +226,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
   }
 
   /** g as x → point, in the domain D: the sides needed, each computed, then compared. */
-  private async limitOn(g: Term, x: string, domain: Term | null, point: Term, sideTerm: Term, shown: Term, ruleOn: (side: -1 | 1) => Term): Promise<{ value: Value; proof: Proof }> {
+  protected async limitOn(g: Term, x: string, domain: Term | null, point: Term, sideTerm: Term, shown: Term, ruleOn: (side: -1 | 1) => Term): Promise<{ value: Value; proof: Proof }> {
     const inf = isInf(point);
     const side = Number((sideTerm as { p: bigint }).p) as -1 | 0 | 1;
     const ctx = { simplify: (t: Term) => this.simplifiedNumber(t) };
@@ -293,7 +293,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
     return this.simplifiedNumber(fold(replaceX(g, x, a)));
   }
 
-  private async sameValue(a: Value, b: Value): Promise<boolean> {
+  protected async sameValue(a: Value, b: Value): Promise<boolean> {
     if (a.kind === 'inf' && b.kind === 'inf') return a.sign === b.sign;
     if (a.kind === 'finite' && b.kind === 'finite') return (await this.decideExpanded(op('eq', a.v, b.v))).value === 'True';
     return false;
@@ -365,7 +365,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
     const regions = await this.pieceSets(pieces.map((p) => p.condition), x);
     for (const [i, p] of pieces.entries()) {
       if (!regions[i]) throw new S4MError(`${name}: the condition ${show(toSym(p.condition, x))} could not be solved`);
-      const region = this.normalized(op('inter', regions[i]!, D));
+      const region = key(regions[i]!) === key(R) ? D : this.normalized(op('inter', regions[i]!, D));
       const inside = interiorOf(region);
       const d = await derivativeOf(toSym(p.rule, x), x);
       if (!d) throw new S4MError(`${name}: Giac could not differentiate ${show(toSym(p.rule, x))}`);
@@ -378,7 +378,7 @@ export abstract class AnalysisEngine extends FunctionsEngine {
     }
     const E = simplerSet(parts.length === 1 ? parts[0].inside : this.normalized(parts.map((p) => p.inside).reduce((a, b) => op('union', a, b))));
     // 3. The points left out, examined with the rate.
-    const left = key(simplerSet(D)) === key(E) ? op('finite') : this.normalized(op('setminus', D, E));
+    const left = key(simplerSet(D)) === key(E) ? op('finite') : key(interiorOf(simplerSet(D))) === key(E) ? endsOf(D) ?? this.normalized(op('setminus', D, E)) : this.normalized(op('setminus', D, E));
     const accepted: { c: Term; value: Term }[] = [];
     const doubtful = left.t === 'op' && left.op === 'finite' ? left.args : [];
     if (!(left.t === 'op' && left.op === 'finite')) {
@@ -390,7 +390,10 @@ export abstract class AnalysisEngine extends FunctionsEngine {
       if (r.value) accepted.push({ c, value: r.value });
     }
     // 4. ∂f: its set, its rule, its image.
-    const src = accepted.length ? this.normalized(op('union', E, op('finite', ...accepted.map((a) => a.c)))) : E;
+    // The inside of D and all its ends: D itself ([0, 2·π], not ]0, 2·π[ ∪ {0, 2·π}).
+    const ends = endsOf(simplerSet(D));
+    const allEnds = ends && ends.t === 'op' && ends.args.length === accepted.length && key(interiorOf(simplerSet(D))) === key(E);
+    const src = !accepted.length ? E : allEnds ? simplerSet(D) : this.normalized(op('union', E, op('finite', ...accepted.map((a) => a.c))));
     const derivativeRule = await this.ruleOfDerivative(parts, accepted, x);
     const analysed = await this.analyseRule(x, derivativeRule, src, null, R).catch(() => ({ domain: null, image: null }));
     // An image written {g(x) | x ∈ S} is not computed: it says no more than the rule.
@@ -414,13 +417,16 @@ export abstract class AnalysisEngine extends FunctionsEngine {
     for (const a of accepted) {
       // The piece whose set holds c (the first one, as for f itself).
       let owner = -1;
-      for (let i = 0; i < parts.length && owner < 0; i++) if ((await this.decideExpanded(op('in', a.c, parts[i].region))).value === 'True') owner = i;
+      for (let i = 0; i < parts.length && owner < 0; i++) if (closedEndOf(parts[i].region, a.c) || (await this.decideExpanded(op('in', a.c, parts[i].region))).value === 'True') owner = i;
       const formula = owner >= 0 ? toSym(parts[owner].derivative, x) : null;
       let covered = false;
       if (formula) {
         const at = fold(replaceX(formula, x, a.c));
         const defined = await this.checkDomains(at).then(() => true, () => false);
-        covered = defined && (await this.decideExpanded(op('eq', at, a.value))).value === 'True';
+        // cos(2·π) is 1: the value simplified first.
+        covered = defined && ((await this.decideExpanded(op('eq', await this.simplifiedNumber(at), a.value))).value === 'True'
+          // 1 + tan(5)^2 and (cos(5)^2 + sin(5)^2)/cos(5)^2: equal by Giac.
+          || (await differenceIsZero(at, a.value).catch(() => false)));
       }
       if (!covered) {
         uncovered.push(a);
@@ -480,16 +486,26 @@ export abstract class AnalysisEngine extends FunctionsEngine {
   }
 
   /** f(c), exactly (the piece that applies at c). */
-  private async valueOf(f: Lambda, c: Term): Promise<Term> {
+  protected async valueOf(f: Lambda, c: Term): Promise<Term> {
     const { x, body } = partsOf(f);
     if (body.t === 'op' && body.op === 'pieces') {
       for (const p of this.pieceConditions(body.args)) {
         const holds = await this.decideExpanded(fold(replaceX(toSym(p.condition, x), x, c)));
-        if (holds.value === 'True') return this.simplifiedNumber(fold(replaceX(toSym(p.rule, x), x, c)));
+        if (holds.value === 'True') return this.shorterNumber(fold(replaceX(toSym(p.rule, x), x, c)));
       }
       throw new S4MError(`${show(f)}: no piece applies at ${show(c)}`);
     }
-    return this.simplifiedNumber(fold(replaceX(toSym(body, x), x, c)));
+    return this.shorterNumber(fold(replaceX(toSym(body, x), x, c)));
+  }
+
+  /**
+   * A value as Giac simplifies it, or as it stands when that is shorter: 3 for
+   * 1 + 2, π/6 for arcsin(1/2), but 7·cos(10) - exp(10) + 300 rather than one
+   * fraction over exp(10).
+   */
+  protected async shorterNumber(t: Term): Promise<Term> {
+    const simplified = await this.simplifiedNumber(t);
+    return show(simplified).length <= show(t).length ? simplified : t;
   }
 
   /** An eval of a limit or a derivative, shown with its justification. */
@@ -565,6 +581,32 @@ function interiorOf(S: Term): Term {
   return S;
 }
 
+/** Whether c is written as a closed end of one of the intervals of S (2·π in [0, 2·π]). */
+function closedEndOf(S: Term, c: Term): boolean {
+  if (S.t === 'op' && S.op === 'setminus' && S.args[1].t === 'op' && S.args[1].op === 'finite') {
+    return !S.args[1].args.some((o) => key(o) === key(c)) && closedEndOf(S.args[0], c);
+  }
+  return (intervalsOf(S) ?? []).some((i) => ((i.op === 'icc' || i.op === 'ico') && key(i.lo) === key(c)) || ((i.op === 'icc' || i.op === 'ioc') && key(i.hi) === key(c)));
+}
+
+/** The ends of a union of intervals that belong to it ([0, 2·π] gives {0, 2·π}); null for another set. */
+function endsOf(S: Term): Term | null {
+  // A ∖ F, F finite: the ends of A that are not in F.
+  if (S.t === 'op' && S.op === 'setminus' && S.args[1].t === 'op' && S.args[1].op === 'finite') {
+    const ends = endsOf(S.args[0]);
+    const out = S.args[1].args;
+    return ends && ends.t === 'op' ? op('finite', ...ends.args.filter((e) => !out.some((o) => key(o) === key(e)))) : null;
+  }
+  const parts = intervalsOf(S);
+  if (!parts) return null;
+  const ends: Term[] = [];
+  for (const i of parts) {
+    if ((i.op === 'icc' || i.op === 'ico') && !isInf(i.lo)) ends.push(i.lo);
+    if ((i.op === 'icc' || i.op === 'ioc') && !isInf(i.hi)) ends.push(i.hi);
+  }
+  return op('finite', ...ends.filter((e, k) => ends.findIndex((d) => key(d) === key(e)) === k));
+}
+
 /** A name for h that the function does not use. */
 function freshName(x: string, f: Term): string {
   const used = new Set([x, ...symbolsOf(f)]);
@@ -573,7 +615,7 @@ function freshName(x: string, f: Term): string {
 }
 
 /** Whether a set contains ]a, a + δ[ (side 1) or ]a - δ, a[ (side -1) for some δ > 0. */
-function sideIn(S: Term, a: Term, side: -1 | 1): boolean {
+export function sideIn(S: Term, a: Term, side: -1 | 1): boolean {
   if (S.t === 'set') return S.name === 'R' || S.name === 'C';
   if (S.t !== 'op') return false;
   if (S.op === 'setminus') return sideIn(S.args[0], a, side);
@@ -582,15 +624,16 @@ function sideIn(S: Term, a: Term, side: -1 | 1): boolean {
   const parts = intervalsOf(S);
   if (!parts) return false;
   return parts.some((i) => {
-    const lo = isInf(i.lo) ? -1 : compareByBounds(i.lo, a);
-    const hi = isInf(i.hi) ? 1 : compareByBounds(i.hi, a);
+    // An end written as a (2·π and 2·π) is a itself: bounds cannot tell two equal irrationals apart.
+    const lo = isInf(i.lo) ? -1 : key(i.lo) === key(a) ? 0 : compareByBounds(i.lo, a);
+    const hi = isInf(i.hi) ? 1 : key(i.hi) === key(a) ? 0 : compareByBounds(i.hi, a);
     if (lo === null || hi === null) return false;
     return side > 0 ? lo <= 0 && hi > 0 : lo < 0 && hi >= 0;
   });
 }
 
 /** Whether a set is unbounded towards +∞ (sign 1) or -∞. */
-function infinitySide(S: Term, sign: 1 | -1): boolean {
+export function infinitySide(S: Term, sign: 1 | -1): boolean {
   if (S.t === 'set') return S.name !== 'N' || sign > 0;
   if (S.t !== 'op') return true;
   if (S.op === 'setminus') return infinitySide(S.args[0], sign);

@@ -10,7 +10,7 @@ import { decide as decideExactly } from './deciders';
 import { rangeOfInterval, type Range } from './functions';
 import { normalizeRealSet } from './setcompare';
 import { compareByBounds, enclose } from './intervals';
-import { periodicMember, plus, times } from './periodic';
+import { compare as exactCompare, periodicMember, plus, times } from './periodic';
 import { compareIntegers, isIntegral } from './lattice';
 import { type Solutions } from './solve';
 import { absoluteCondition, egcd, gcdBig, isRealSet, isSquare, lcmBig, negationOf, tidySet } from './engine-helpers';
@@ -70,7 +70,15 @@ export abstract class SetsEngine extends EngineCore {
         const lattice = await this.latticeCondition(c, x, asObject, fresh);
         if (lattice) {
           // On a bounded interval, only finitely many points are taken out: [1/3, 1/2] ∖ (πℤ + π/2) is [1/3, 1/2].
-          const points = await this.simplifiedAll(latticePointsIn(set, lattice));
+          // I ∖ {a, b}, I an interval: the points of I, and a, b already out (]-5, 5[ ∖ {π/2} for tan, then its derivative).
+          const base = set.t === 'op' && set.op === 'setminus' && set.args[1].t === 'op' && set.args[1].op === 'finite' ? set : null;
+          const points = await this.simplifiedAll(latticePointsIn(base ? base.args[0] : set, lattice));
+          if (base && points) {
+            const out = [...(base.args[1] as Extract<Term, { t: 'op' }>).args];
+            for (const q of points) if (!out.some((o) => key(o) === key(q))) out.push(q);
+            set = op('setminus', base.args[0], op('finite', ...out));
+            continue;
+          }
           set = points === null ? op('setminus', set, lattice) : points.length ? op('setminus', set, op('finite', ...points)) : set;
           continue;
         }
@@ -569,7 +577,7 @@ export abstract class SetsEngine extends EngineCore {
  * with guaranteed enclosures; null if the interval is not bounded or a point
  * is too close to an end to tell.
  */
-function latticePointsIn(set: Term, lattice: Term): Term[] | null {
+export function latticePointsIn(set: Term, lattice: Term): Term[] | null {
   if (set.t !== 'op' || !['icc', 'ico', 'ioc', 'ioo'].includes(set.op)) return null;
   if (lattice.t !== 'op' || lattice.op !== 'affset' || lattice.args[0].t !== 'set' || lattice.args[0].name !== 'Z') return null;
   const [, a, b] = lattice.args;
@@ -587,8 +595,9 @@ function latticePointsIn(set: Term, lattice: Term): Term[] | null {
   const inside: Term[] = [];
   for (let n = first; n <= last; n++) {
     const point = fold(op('add', op('mul', num(n), a), b));
-    const fromLo = compareByBounds(point, lo);
-    const fromHi = compareByBounds(point, hi);
+    // Exactly for numbers r + s·π: π/2 is an end of ]-π/2, π/2[, not a point inside.
+    const fromLo = exactCompare(point, lo);
+    const fromHi = exactCompare(point, hi);
     if (fromLo === null || fromHi === null) return null;
     const afterLo = fromLo > 0 || (fromLo === 0 && (set.op === 'icc' || set.op === 'ico'));
     const beforeHi = fromHi < 0 || (fromHi === 0 && (set.op === 'icc' || set.op === 'ioc'));
