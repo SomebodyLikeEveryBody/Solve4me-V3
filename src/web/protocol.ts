@@ -20,10 +20,19 @@ export interface StatementResult {
 export type ToKernel =
   | { type: 'run'; id: number; lines: string[] }
   | { type: 'giac-data'; loader: string; wasm: ArrayBuffer }
-  | { type: 'giac-unavailable'; reason: string };
+  | { type: 'giac-unavailable'; reason: string }
+  /** For the completion: the objects declared, and the kind of an expression (nothing is run). */
+  | { type: 'describe'; id: number; expr?: string };
+
+/** What the kernel knows, for the completion of the notebook. */
+export interface Described {
+  objects: { name: string; detail: string; kind: Described['kind'] }[];
+  kind: 'function' | 'set' | 'relation' | 'number' | null;
+}
 
 /** Kernel → page */
 export type FromKernel =
   | { type: 'ready' }
   | { type: 'result'; id: number; results: StatementResult[] }
-  | { type: 'need-giac' };
+  | { type: 'need-giac' }
+  | ({ type: 'described'; id: number } & Described);

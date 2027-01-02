@@ -18,6 +18,8 @@ export interface SymbolEntry {
   reserved: boolean;
   /** Grammar lookaheads for some aliases ("|" is not "||"). */
   guards?: Record<string, string>;
+  /** The command it is written for, when it is not one of its aliases: ∂ for derivative, √ for sqrt. */
+  command?: string;
 }
 
 export interface WordEntry {

@@ -484,6 +484,60 @@ export class Engine extends VariationsEngine {
   }
 
 
+  // ---------------------------------------------------------------- completion (notebook)
+
+  /**
+   * For the completion of the notebook, without running anything: the objects
+   * declared, each with a short description, and the kind of the expression
+   * written before "is" (null if it does not parse or is not known).
+   */
+  async describe(expr?: string): Promise<{ objects: { name: string; detail: string; kind: 'function' | 'set' | 'relation' | 'number' | null }[]; kind: 'function' | 'set' | 'relation' | 'number' | null }> {
+    const cut = (t: string) => (t.length > 48 ? `${t.slice(0, 47)}…` : t);
+    const objects: { name: string; detail: string; kind: 'function' | 'set' | 'relation' | 'number' | null }[] = [];
+    const kindOf = (t: Term): 'function' | 'set' | 'relation' | 'number' | null => {
+      if (this.isRelationTerm(t)) return 'relation';
+      if (this.asFunction(t)) return 'function';
+      if (this.isSet(t)) return 'set';
+      return [...symbolsOf(t)].every((n) => this.kb.symbols.has(n)) ? 'number' : null;
+    };
+    const symbols = [...this.kb.symbols.values()].filter((s) => !s.component).sort((a, b) => a.order - b.order);
+    for (const s of symbols) {
+      const named: Term = { t: 'sym', name: s.name };
+      let detail = '';
+      try {
+        if (this.isRelationTerm(named)) detail = 'relation';
+        else if (this.asFunction(named)) {
+          const fn = this.asFunction(named)!;
+          detail = `function${fn.t === 'op' && fn.op === 'lambda' ? `: ${show(fn)}` : ''}`;
+        } else if (s.value) detail = `:= ${s.shownAs ?? show(s.value)}`;
+        else {
+          const member = [...this.kb.facts.values()].find((f) => f.prop.t === 'op' && f.prop.op === 'in' && f.prop.args[0].t === 'sym' && f.prop.args[0].name === s.name);
+          detail = member ? `∈ ${show((member.prop as Extract<Term, { t: 'op' }>).args[1])}` : s.sort ? `: ${s.sort}` : 'declared';
+        }
+      } catch {
+        detail = 'declared';
+      }
+      let k: 'function' | 'set' | 'relation' | 'number' | null = null;
+      try {
+        k = kindOf(named);
+      } catch {
+        k = null;
+      }
+      objects.push({ name: s.name, detail: cut(detail), kind: k });
+    }
+    let kind: 'function' | 'set' | 'relation' | 'number' | null = null;
+    if (expr?.trim()) {
+      try {
+        const st = parseStatement(expr);
+        const t = st.kind === 'eval' ? st.expr : null;
+        if (t) kind = kindOf(t);
+      } catch {
+        kind = null;
+      }
+    }
+    return { objects, kind };
+  }
+
   // ---------------------------------------------------------------- arithmetic
 
   /** The number n of factor(n): known, an integer or a rational, not 0. */

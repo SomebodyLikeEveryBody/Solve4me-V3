@@ -305,3 +305,32 @@ main { padding: 1rem 1.25rem 40vh; }
 
 /* The text that goes with a graph (about f, all; the intersection points of graph f, g). */
 .graph-text { margin: 0.3rem 0; white-space: pre-wrap; font: inherit; }
+
+/* The list of completions (Ctrl+Space); its frame and colors are the editor's tooltip theme (editor.ts). */
+.cm-tooltip.cm-tooltip-autocomplete { font: 13px/1.5 var(--mono); }
+.cm-tooltip.cm-tooltip-autocomplete > ul { max-height: 16em; min-width: 22em; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 1px 0.6em; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail { color: var(--surface); }
+.cm-tooltip-autocomplete .cm-completionLabel { font-weight: 600; }
+.cm-tooltip-autocomplete .cm-completionDetail { margin-left: 1em; color: var(--muted); font-style: normal; }
+.cm-tooltip-autocomplete completion-section {
+  display: block;
+  padding: 0.3em 0.6em 0.1em;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font: 11px/1.4 var(--sans, sans-serif);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.cm-tooltip.cm-completionInfo { padding: 0.3em 0.6em; max-width: 22em; font: 12px/1.45 var(--sans, sans-serif); }
+
+/* The signature tooltip: the forms of the command, the current argument in bold, each argument described. */
+.cm-s4m-signature { padding: 0.4em 0.75em; max-width: 44em; font: 12px/1.5 var(--sans, sans-serif); }
+.cm-s4m-signature .sig-form { font: 13px/1.5 var(--mono); }
+.cm-s4m-signature .sig-form .sig-current { color: var(--accent); }
+.cm-s4m-signature .sig-unfit { color: var(--muted); }
+.cm-s4m-signature .sig-unfit .sig-current { color: inherit; font-weight: normal; }
+.cm-s4m-signature .sig-args { margin-top: 0.25em; padding-top: 0.25em; border-top: 1px solid var(--line); }
+.cm-s4m-signature .sig-about { color: var(--muted); }
+.cm-s4m-signature .sig-about.sig-current { color: var(--ink); font-weight: 600; }
+.cm-s4m-signature .sig-name { font: 600 12px var(--mono); color: var(--ink); margin-right: 0.35em; }

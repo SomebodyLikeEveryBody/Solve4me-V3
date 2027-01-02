@@ -292,7 +292,8 @@
    "category": "analysis",
    "example": "∂(x^2)",
    "palette": true,
-   "reserved": true
+   "reserved": true,
+   "command": "derivative"
   },
   {
    "glyph": "⁺",
@@ -484,7 +485,8 @@
    "category": "functions",
    "example": "√2",
    "palette": false,
-   "reserved": true
+   "reserved": true,
+   "command": "sqrt"
   },
   {
    "glyph": "𝒢ℛ",

@@ -65,6 +65,11 @@ scope.onmessage = async (e) => {
     case 'giac-unavailable':
       giacFailure?.(m.reason);
       break;
+    case 'describe': {
+      const d = await engine.describe(m.expr).catch(() => ({ objects: [], kind: null }));
+      scope.postMessage({ type: 'described', id: m.id, ...d });
+      break;
+    }
   }
 };
 

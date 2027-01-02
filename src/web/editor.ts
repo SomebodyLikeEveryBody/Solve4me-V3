@@ -3,8 +3,10 @@
  * highlighting and the lines that do not parse underlined.
  */
 
-import { EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView, keymap, placeholder, ViewPlugin, type ViewUpdate } from '@codemirror/view';
+import { EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
+import { completionStatus } from '@codemirror/autocomplete';
+import { hideSignature, signatureShown } from './signature';
+import { Decoration, type DecorationSet, EditorView, keymap, placeholder, tooltips, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, insertNewline, redo } from '@codemirror/commands';
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, bracketMatching } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
@@ -116,6 +118,22 @@ const checker = ViewPlugin.fromClass(
 
 // ------------------------------------------------------------------ the editor
 
+/**
+ * The tooltips (completion, its descriptions, the signatures) in the colors of the page, light or
+ * dark, with rounded corners: as an editor theme, which takes precedence over CodeMirror's own.
+ */
+const tooltipTheme = EditorView.theme({
+  '.cm-tooltip': {
+    backgroundColor: 'var(--surface)',
+    color: 'var(--ink)',
+    border: '1px solid var(--line)',
+    borderRadius: '8px',
+    boxShadow: '0 4px 14px rgba(0, 0, 0, 0.18)',
+    overflow: 'hidden',
+  },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--accent)', color: 'var(--surface)' },
+});
+
 export interface EditorHooks {
   /** The text changed. */
   change(): void;
@@ -128,19 +146,34 @@ export interface EditorHooks {
 export class CellEditor {
   readonly view: EditorView;
 
-  constructor(parent: HTMLElement, doc: string, hooks: EditorHooks) {
+  constructor(parent: HTMLElement, doc: string, hooks: EditorHooks, more: Extension[] = []) {
     this.view = new EditorView({
       parent,
       state: EditorState.create({
         doc,
         extensions: [
           EditorView.domEventHandlers({
-            keydown: (e) => {
+            keydown: (e, view) => {
+              // The list of completions open: its keys are its own (Shift+Enter still runs the cell).
+              const plain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+              if (completionStatus(view.state) === 'active' && plain && ['Escape', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) return false;
+              // The signature tooltip shown: Escape hides it first (a second Escape leaves the cell).
+              if (plain && e.key === 'Escape' && signatureShown(view)) {
+                hideSignature(view);
+                return true;
+              }
               hooks.key(e);
               return e.defaultPrevented;
             },
             focus: () => hooks.focus(),
           }),
+          ...more,
+          // Tooltips (completion, signature) stay below the sticky header of the page: above the line when
+          // there is room under the header, below it otherwise.
+          tooltips({
+            tooltipSpace: () => ({ top: document.querySelector('header')?.getBoundingClientRect().bottom ?? 0, left: 0, bottom: innerHeight, right: innerWidth }),
+          }),
+          tooltipTheme,
           history(),
           // Enter: a new line, without indentation (statements are one per line).
           // Redo: Ctrl+Y, and Ctrl+Shift+Z on every system (CodeMirror binds it on Linux and macOS only).

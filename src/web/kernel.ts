@@ -4,7 +4,7 @@
  * computation exceeds the time limit (the state is then lost, as when a
  * Jupyter kernel dies).
  */
-import type { FromKernel, StatementResult, ToKernel } from './protocol';
+import type { Described, FromKernel, StatementResult, ToKernel } from './protocol';
 
 declare const __S4M_WORKER_SOURCE__: string;
 
@@ -26,6 +26,7 @@ export class Kernel {
   private queue: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ready!: Promise<void>;
+  private described = new Map<number, (d: Described | null) => void>();
 
   constructor(
     private readonly timeoutMs: number,
@@ -39,6 +40,25 @@ export class Kernel {
     const job = this.queue.then(() => this.runNow(lines));
     this.queue = job.catch(() => undefined);
     return job;
+  }
+
+  /**
+   * What the kernel knows, for the completion: outside the queue of cells, and
+   * given up (null) if the kernel does not answer quickly (busy with a cell).
+   */
+  describe(expr?: string, waitMs = 400): Promise<Described | null> {
+    const id = ++this.nextId;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.described.delete(id);
+        resolve(null);
+      }, waitMs);
+      this.described.set(id, (d) => {
+        clearTimeout(timer);
+        resolve(d);
+      });
+      this.send({ type: 'describe', id, expr });
+    });
   }
 
   /** Fresh engine: every declaration and hypothesis is forgotten. */
@@ -102,6 +122,12 @@ export class Kernel {
       case 'need-giac':
         void this.supplyGiac();
         break;
+      case 'described': {
+        const done = this.described.get(m.id);
+        this.described.delete(m.id);
+        done?.({ objects: m.objects, kind: m.kind });
+        break;
+      }
     }
   }
 

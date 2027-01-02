@@ -21,6 +21,8 @@ import type { StatementResult } from './protocol';
 import type { SignTable, Cell as TableCell, Column, Span, VariationTable } from '../core/variations-table';
 import { evalAt, periodicCopies, sampleCurves, type GraphData } from '../core/plot';
 import { CellEditor } from './editor';
+import { completion } from './complete';
+import { signatureHelp } from './signature';
 import { SYMBOLS } from '../syntax/catalogue';
 
 const STORAGE_KEY = 's4m.notebook';
@@ -52,6 +54,9 @@ const kernel = new Kernel(TIMEOUT_MS, (s) => {
   statusEl.textContent = STATUS_TEXT[s];
   statusEl.dataset.status = s;
 });
+// Completion in the cells (Ctrl+Space): the kernel says what the notebook declares.
+const completionExtension = [completion((expr) => kernel.describe(expr)), signatureHelp((expr) => kernel.describe(expr))];
+
 
 // ------------------------------------------------------------------ cells
 
@@ -88,7 +93,7 @@ function createCell(source = '', at = cells.length): Cell {
       markSelected(cell, 'edit');
     },
     key: (e) => onKey(e, cell),
-  });
+  }, completionExtension);
   // A click anywhere in the cell except its text and its buttons selects the cell (command mode).
   el.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
