@@ -17,6 +17,7 @@ import { conditionsOf, isAuto, isLambda, partsOf, type Lambda } from './function
 import { approximationOf, solve, SolveError, type Solutions } from './solve';
 import { S4MError } from './errors';
 import { factorize, primality } from './arith';
+import { propertiesOf, propertyOp } from '../syntax/catalogue';
 import { betaReduce, KIND_LABEL, isRealSet, listOf, readable, containsRounding, hasDecimals, explain, explainContradiction, formatAnswer, isProduct, negationOf, proofMentions, renderProof } from './engine-helpers';
 import { TABLE_MARK, VariationsEngine } from './engine-variations';
 import { note } from './engine-analysis';
@@ -1266,19 +1267,26 @@ export class Engine extends VariationsEngine {
   protected async relationProperty(prop: Term): Promise<Answer | null> {
     if (prop.t !== 'op' || !prop.op.startsWith('is:') || prop.args.length !== 1 || !this.isRelationTerm(prop.args[0])) return null;
     const kind = prop.op.slice(3);
-    const KINDS = ['reflexive', 'irreflexive', 'antireflexive', 'symmetric', 'antisymmetric', 'asymmetric', 'transitive', 'antitransitive', 'lefttotal', 'righttotal', 'total', 'equivalence', 'order', 'strictorder', 'totalorder'];
+    // The properties of relations, from the catalogue: their operation (is:lefttotal) and how they are written.
+    const relations = propertiesOf('relation');
+    const said: Record<string, string> = {};
+    for (const p of relations) {
+      said[propertyOp(p).slice(3)] = p.name;
+      for (const a of p.aliases ?? []) said[a] = a;
+    }
+    const KINDS = Object.keys(said);
     if (!KINDS.includes(kind)) {
       // A property a relation does not have a name for: an error, with the nearest name (a typo, most of the time).
-      const said: Record<string, string> = { lefttotal: 'left-total', righttotal: 'right-total', equivalence: 'an equivalence', order: 'an order', strictorder: 'a strict order', totalorder: 'a total order' };
       const distance = (u: string, v: string) => {
         const d = Array.from({ length: u.length + 1 }, (_, i) => [i, ...Array(v.length).fill(0)]);
         for (let j = 1; j <= v.length; j++) d[0][j] = j;
         for (let i = 1; i <= u.length; i++) for (let j = 1; j <= v.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (u[i - 1] === v[j - 1] ? 0 : 1));
         return d[u.length][v.length];
       };
-      const nearest = KINDS.filter((k) => k !== 'antireflexive').map((k) => [k, distance(kind, k)] as const).sort((x, y) => x[1] - y[1])[0];
+      const aliases = new Set(relations.flatMap((p) => p.aliases ?? []));
+      const nearest = KINDS.filter((k) => !aliases.has(k)).map((k) => [k, distance(kind, k)] as const).sort((x, y) => x[1] - y[1])[0];
       const hint = nearest[1] <= 3 ? `did you mean "${said[nearest[0]] ?? nearest[0]}"? ` : '';
-      throw new S4MError(`"${kind}" is not a property of relations: ${hint}(reflexive, irreflexive, symmetric, antisymmetric, asymmetric, transitive, antitransitive, total, left-total, right-total, an equivalence, an order, a strict order, a total order)`);
+      throw new S4MError(`"${kind}" is not a property of relations: ${hint}(${relations.map((p) => p.name).join(', ')})`);
     }
     const R = await this.relation(prop.args[0], []);
     // In the reasons, a relation written out in full is called ℛ: "1 ℛ 4, not 4 ℛ 1".

@@ -49,3 +49,23 @@ export function parseStatement(line: string): Statement {
     throw e;
   }
 }
+
+/**
+ * Where a line stops parsing: the offset (from 0) and the message, or null if
+ * it parses. For the notebook editor, which underlines it.
+ */
+export function syntaxError(line: string): { from: number; message: string; incomplete: boolean } | null {
+  try {
+    peggyParse(line);
+    return null;
+  } catch (e) {
+    if (!(e instanceof PeggySyntaxError)) return null;
+    const from = (e as { location: { start: { offset: number } } }).location.start.offset;
+    try {
+      parseStatement(line);
+    } catch (m) {
+      return { from, message: (m as Error).message, incomplete: !line.slice(from).trim() };
+    }
+    return null;
+  }
+}

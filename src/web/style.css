@@ -156,19 +156,28 @@ main { padding: 1rem 1.25rem 40vh; }
 .cell.dragging { opacity: 0.4; }
 .drop-line { height: 3px; margin: -1.5px 0; border-radius: 2px; background: var(--accent); }
 
-textarea {
-  width: 100%;
-  resize: none;
-  overflow: hidden;
+/* The input of a cell: a CodeMirror editor, styled as the text area it replaced. */
+.input .cm-editor {
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 0.45rem 0.6rem;
   background: var(--surface);
   color: var(--ink);
   font: 13px/1.55 var(--mono);
 }
-textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus-ring); }
-.cell[data-state="error"] textarea { border-left: 3px solid var(--false); }
+.input .cm-editor .cm-scroller { font: inherit; line-height: inherit; }
+.input .cm-editor .cm-content { padding: 0.45rem 0; caret-color: var(--ink); }
+.input .cm-editor .cm-line { padding: 0 0.6rem; }
+.input .cm-editor .cm-cursor { border-left-color: var(--ink); }
+.input .cm-editor.cm-focused { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus-ring); }
+.input .cm-editor .cm-selectionBackground { background: var(--focus-ring) !important; }
+.input .cm-editor.cm-focused .cm-selectionBackground { background: rgba(47, 93, 138, 0.25) !important; }
+:root[data-theme="dark"] .input .cm-editor.cm-focused .cm-selectionBackground { background: rgba(38, 139, 210, 0.35) !important; }
+.input .cm-editor .cm-placeholder { color: var(--muted); }
+.input .cm-editor .cm-matchingBracket { background: var(--focus-ring); outline: 1px solid var(--line); }
+.input .cm-editor .cm-nonmatchingBracket { color: var(--false); }
+/* The part of a line that does not parse (its message in the tooltip). */
+.input .cm-editor .cm-s4m-error { text-decoration: underline wavy var(--false); text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.cell[data-state="error"] .input .cm-editor { border-left: 3px solid var(--false); }
 
 .output:empty { display: none; }
 .output { margin-top: 0.3rem; }

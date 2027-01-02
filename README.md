@@ -118,6 +118,16 @@ Declarations (`Let`) and hypotheses (`Assume`) are echoed back as the engine und
 
 ```
 src/syntax/s4m.peggy   grammar (Peggy): statements, propositions, terms
+src/syntax/catalogue.json  the vocabulary, its single source: symbols and their
+                       ASCII forms, words, properties (with the objects they
+                       apply to), commands (with their forms and arguments);
+                       read by scripts/gen-parser.mjs, which fills the %%…%%
+                       marks of the grammar (reserved words, %%sym ∈%%,
+                       %%props monotone%%…), by the engine (the properties of
+                       relations), the notebook editor and its palette.
+                       tests/catalogue.test.ts checks every entry parses, each
+                       alias gives the same statement as its symbol, and every
+                       word or symbol of the grammar is in the catalogue
 src/core/terms.ts      a single tree type for objects and propositions;
                        unification, substitution, printing
 src/core/kb.ts         context: declared objects, facts with their proof,
@@ -154,7 +164,8 @@ src/cli/main.ts        terminal console (Node-specific)
 src/cas/giac-runtime.ts   starts Giac from its two pieces, whatever the environment
 src/cas/giac-node.ts      Giac provider for Node (reads dist/giac/)
 src/web/                  the notebook: worker.ts (kernel), kernel.ts (page side),
-                          main.ts (cells, keyboard, save/open), index.html, style.css
+                          main.ts (cells, keyboard, save/open), editor.ts (the cell input,
+                          CodeMirror 6), index.html, style.css
 theorems/base.s4m      theorem base, written in S4M syntax
 scripts/prepare-giac.mjs  builds dist/giac/ from the npm package (see below)
 .github/workflows/pages.yml  builds, tests and publishes the notebook on GitHub Pages
@@ -172,6 +183,7 @@ Only `src/cli/` and `src/cas/giac-node.ts` depend on Node; the notebook reuses t
 - **Statement numbers.** Every statement run gets a number, counted from the kernel start, and shown in grey in front of its result; the cell's prompt shows the range, e.g. `[1-2]:`. Messages refer to these numbers: `y ≠ 1 from statement 1`, `[hypothesis, statement 3]`. Running a cell again gives its statements new numbers, while facts keep the number of the statement that created them. Comments and empty lines are not numbered. The interactive console shows the next number in its prompt (`[3] s4m>`); a script run with `node dist/s4m.cjs file.s4m` refers to the lines of the file instead (`from line 4`).
 - **Copying.** Hovering a result shows a `⧉` button that copies the statement and its result, with its number (`[3] why a = b` then the answer, indented); `⧉` in the cell toolbar, or `Ctrl+C` when the cell is selected (blue bar), copies the whole cell the same way, comments and blank lines included. Any part of a result can also be selected and copied with `Ctrl+C`.
 - **Wide results.** A result wider than the page (a long table of variations, a long number) gets a horizontal scrollbar of its own; the page keeps its width.
+- **Editor.** A cell's input is a CodeMirror 6 editor (bundled in `index.html`, nothing loaded from the network): the S4M syntax is highlighted (keywords, numbers, sets and constants, comments, functions), matching brackets are shown, `Ctrl+Z` undoes, `Ctrl+Y` or `Ctrl+Shift+Z` redoes, `Ctrl+/` comments a line out. After a pause in the typing, each line is parsed and the part that does not parse is underlined in red, its message in the tooltip; the line being typed is not underlined while it is only incomplete.
 - **Saving.** The notebook is autosaved in the browser (localStorage); *Save* / *Open* use a `.s4m.json` file.
 - **Online.** The notebook is published on GitHub Pages by `.github/workflows/pages.yml`: at every push to `main`, GitHub installs the exact dependencies (`npm ci`), builds and runs the whole test suite (`node scripts/build.mjs --test`), and publishes `dist/web/` only if every test passes. `dist/` is never committed, so the page online is always built from the sources of the commit. To turn it on once: *Settings → Pages → Source: GitHub Actions*. The page works the same over `https://` as from a file.
 - **Version.** The bottom of the help shows the version and the time of the build (`Solve4Me 0.1.0 · built 2026-12-30 12:42 UTC`): a quick way to check that the browser is not showing an old page from its cache (`Ctrl+Shift+R` reloads it).

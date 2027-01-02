@@ -20,16 +20,15 @@ import { Kernel, KernelTimeout, type KernelStatus } from './kernel';
 import type { StatementResult } from './protocol';
 import type { SignTable, Cell as TableCell, Column, Span, VariationTable } from '../core/variations-table';
 import { evalAt, periodicCopies, sampleCurves, type GraphData } from '../core/plot';
+import { CellEditor } from './editor';
+import { SYMBOLS } from '../syntax/catalogue';
 
 const STORAGE_KEY = 's4m.notebook';
 const TIMEOUT_MS = Number(new URLSearchParams(location.search).get('timeout')) || 15000;
-/** Tooltips of the symbols that are not obvious. */
-const SYMBOL_NAMES: Record<string, string> = { 'ⅇ': "Euler's number", 'ⅈ': 'imaginary unit', '𝒫': 'power set', '𝓕_A': 'set of maps', 'ƒ': 'function defined by a rule: ƒ(x ↦ …)', '↦': 'maps to', '∂': 'derivative: ∂f, ∂(x^2), ∂_x(x·y)', '⁺': 'from the right: lim(g, x → 0⁺)', '⁻': 'from the left: lim(g, x → 0⁻)' };
-const SYMBOLS = ['∈', '∉', '⊆', '⊊', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', 'π', 'ⅇ', 'ⅈ', '∞', '𝒫', '𝓕_A', 'ƒ', '↦', '∂', '⁺', '⁻', '×', '⟦', '⟧', '∘', 'ℵ₀', 'ℵ₁', '𝔠'];
 
 interface Cell {
   el: HTMLElement;
-  input: HTMLTextAreaElement;
+  input: CellEditor;
   output: HTMLElement;
   counter: HTMLElement;
   /** Results of the last run, and the source they came from: for copying. */
@@ -40,7 +39,7 @@ interface Cell {
 const cellsEl = document.getElementById('cells')!;
 const statusEl = document.getElementById('kernel-status')!;
 const cells: Cell[] = [];
-let lastFocused: HTMLTextAreaElement | null = null;
+let lastFocused: CellEditor | null = null;
 let selected: Cell | null = null;
 
 const STATUS_TEXT: Record<KernelStatus, string> = {
@@ -63,8 +62,7 @@ function createCell(source = '', at = cells.length): Cell {
   el.innerHTML = `
     <div class="counter" draggable="true" title="Drag to move the cell">[ ]:</div>
     <div class="body">
-      <textarea spellcheck="false" autocomplete="off" rows="1"
-        placeholder="S4M statements, one per line — Shift+Enter to run"></textarea>
+      <div class="input"></div>
       <div class="output"></div>
     </div>
     <div class="tools">
@@ -77,26 +75,24 @@ function createCell(source = '', at = cells.length): Cell {
     </div>`;
   const cell: Cell = {
     el,
-    input: el.querySelector('textarea')!,
+    input: undefined as unknown as CellEditor,
     output: el.querySelector('.output')!,
     counter: el.querySelector('.counter')!,
     results: [],
     ranSource: '',
   };
-  cell.input.value = source;
-  cell.input.addEventListener('input', () => {
-    autosize(cell.input);
-    save();
+  cell.input = new CellEditor(el.querySelector<HTMLElement>('.input')!, source, {
+    change: () => save(),
+    focus: () => {
+      lastFocused = cell.input;
+      markSelected(cell, 'edit');
+    },
+    key: (e) => onKey(e, cell),
   });
-  cell.input.addEventListener('focus', () => {
-    lastFocused = cell.input;
-    markSelected(cell, 'edit');
-  });
-  cell.input.addEventListener('keydown', (e) => onKey(e, cell));
   // A click anywhere in the cell except its text and its buttons selects the cell (command mode).
   el.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
-    if (target.closest('textarea, button')) return;
+    if (target.closest('.cm-editor, button')) return;
     // The default action must stay on the drag handle (it starts a drag) and on
     // the results (it selects their text, to copy a part of it).
     if (!target.closest('.counter, .output')) e.preventDefault(); // otherwise the browser would move the focus elsewhere
@@ -114,7 +110,6 @@ function createCell(source = '', at = cells.length): Cell {
   });
   cells.splice(at, 0, cell);
   cellsEl.insertBefore(el, cellsEl.children[at] ?? null);
-  requestAnimationFrame(() => autosize(cell.input));
   return cell;
 }
 
@@ -200,11 +195,6 @@ document.addEventListener('drop', (e) => {
   selectCell(cell);
 });
 
-function autosize(t: HTMLTextAreaElement): void {
-  t.style.height = 'auto';
-  t.style.height = `${t.scrollHeight}px`;
-}
-
 // ------------------------------------------------------------------ selection (command mode)
 
 function markSelected(cell: Cell, mode: 'command' | 'edit'): void {
@@ -264,8 +254,7 @@ function onCommandKey(e: KeyboardEvent, cell: Cell): void {
 }
 
 function focusCell(cell: Cell): void {
-  cell.input.focus();
-  cell.input.setSelectionRange(cell.input.value.length, cell.input.value.length);
+  cell.input.focusEnd();
 }
 
 // ------------------------------------------------------------------ running
@@ -965,12 +954,7 @@ function onTool(act: string, cell: Cell): void {
 }
 
 function insertSymbol(sym: string): void {
-  const t = lastFocused ?? cells[cells.length - 1].input;
-  const start = t.selectionStart;
-  t.value = t.value.slice(0, start) + sym + t.value.slice(t.selectionEnd);
-  t.focus();
-  t.setSelectionRange(start + sym.length, start + sym.length);
-  t.dispatchEvent(new Event('input'));
+  (lastFocused ?? cells[cells.length - 1].input).insert(sym);
 }
 
 // ------------------------------------------------------------------ files
@@ -1077,12 +1061,14 @@ themeButton.addEventListener('click', () => {
 showTheme();
 
 const palette = document.getElementById('palette')!;
-for (const s of SYMBOLS) {
+// The palette: the symbols of the catalogue marked for it, with their name and ASCII form.
+for (const s of SYMBOLS.filter((x) => x.palette)) {
   const b = document.createElement('button');
-  b.textContent = s;
-  b.title = `Insert ${s}${SYMBOL_NAMES[s] ? ` (${SYMBOL_NAMES[s]})` : ''}`;
+  b.textContent = s.glyph;
+  const ascii = s.aliases.filter((a) => /^[\x20-\x7e]+$/.test(a));
+  b.title = `Insert ${s.glyph} (${s.name})${ascii.length ? ` — in ASCII: ${ascii.join(', ')}` : ''}`;
   b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the caret in the cell
-  b.addEventListener('click', () => insertSymbol(s));
+  b.addEventListener('click', () => insertSymbol(s.glyph));
   palette.append(b);
 }
 

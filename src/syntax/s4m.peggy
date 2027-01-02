@@ -8,12 +8,8 @@
 //   ƒ(A → B, x ↦ g(x)) fn(A -> B, x |-> g(x))   D_f dom(f)   Im_f im(f)   Src_f src(f)   Tgt_f tgt(f)
 
 {{
-  const KEYWORDS = new Set([
-    'Let', 'Assume', 'Theorem', 'Unset', 'why', 'Why', 'is', 'in', 'notin', 'subset', 'subseteq', 'subsetneq',
-    'and', 'or', 'not', 'such', 'that', 'st', 'over', 'forall', 'forward', 'approx', 'pi',
-    'sqrt', 'exp', 'ln', 'sin', 'cos', 'tan', 'abs', 'arcsin', 'arccos', 'arctan', 'asin', 'acos', 'atan', 'round', 'floor', 'ceil', 'union', 'inter',
-    'solve', 'nsolve', 'for', 'oo', 'fn', 'within', 'dom', 'im', 'src', 'tgt', 'if', 'otherwise', 'lim', 'derivative', 'deriv', 'variations', 'max', 'min', 'increasing', 'decreasing', 'strictly', 'on', 'graph', 'asymptotes', 'bounded', 'above', 'below', 'signs', 'monotonic', 'constant', 'at', 'positive', 'negative', 'nonnegative', 'nonpositive', 'convex', 'concave', 'tangent', 'compose', 'times', 'card', 'len', 'divisors', 'gcd', 'lcm', 'mod', 'divides', 'aleph0', 'aleph1', 'cont', 'Rel', 'GR', 'compl',
-  ]);
+  // The reserved words, from the catalogue (src/syntax/catalogue.json).
+  const KEYWORDS = new Set([%%reserved%%]);
   const op = (o, ...args) => ({ t: 'op', op: o, args });
   const fold = (head, tail) => tail.reduce((l, [o, r]) => op(o, l, r), head);
   /** Products written with a space (jmul) as plain products, where no object is known (theorems). */
@@ -184,16 +180,16 @@ Evaluate
 Prop = Implies
 
 Implies
-  = l:Or r:(_ ("⇒" / "=>") _ @Implies)? { return r ? op('implies', l, r) : l; }
+  = l:Or r:(_ %%sym ⇒%% _ @Implies)? { return r ? op('implies', l, r) : l; }
 
 Or
-  = h:And t:(_ ("∨" / "or" !IdentChar) _ r:And { return ['or', r]; })* { return fold(h, t); }
+  = h:And t:(_ %%sym ∨%% _ r:And { return ['or', r]; })* { return fold(h, t); }
 
 And
-  = h:Not t:(_ ("∧" / "and" !IdentChar) _ r:Not { return ['and', r]; })* { return fold(h, t); }
+  = h:Not t:(_ %%sym ∧%% _ r:Not { return ['and', r]; })* { return fold(h, t); }
 
 Not
-  = ("¬" / "not" !IdentChar) _ p:Not { return op('not', p); }
+  = %%sym ¬%% _ p:Not { return op('not', p); }
   / Atom
 
 Atom
@@ -206,19 +202,19 @@ Relation
   / l:Term _ o:RelOp _ r:Term { return op(o, l, r); }
   // f is increasing on I, f is strictly decreasing on I: decided by the sign of ∂f.
   // f is monotonic on I (increasing or decreasing), f is constant on I.
-  / f:Term __ "is" __ strict:("strictly" __)? dir:("increasing" / "decreasing" / "monotonic" / "constant") !IdentChar __ "on" __ I:Term
+  / f:Term __ "is" __ strict:("strictly" __)? dir:%%props monotone%% !IdentChar __ "on" __ I:Term
     { return op('monotone', f, I, { t: 'num', p: dir === 'increasing' ? 1n : dir === 'decreasing' ? -1n : dir === 'monotonic' ? 2n : 0n, q: 1n }, { t: 'num', p: strict ? 1n : 0n, q: 1n }); }
   // f is positive [on I] (> 0), negative (< 0), nonnegative (≥ 0), nonpositive (≤ 0).
-  / f:Term __ "is" __ k:("positive" / "negative" / "nonnegative" / "nonpositive") !IdentChar I:(__ "on" __ @Term)?
+  / f:Term __ "is" __ k:%%props sign%% !IdentChar I:(__ "on" __ @Term)?
     { return op('signed', f, I ?? op('keep'), { t: 'num', p: k === 'positive' ? 1n : k === 'negative' ? -1n : k === 'nonnegative' ? 2n : -2n, q: 1n }); }
   // f is convex [on I], f is concave [on I]: decided by the sign of ∂²f.
-  / f:Term __ "is" __ k:("convex" / "concave") !IdentChar I:(__ "on" __ @Term)?
+  / f:Term __ "is" __ k:%%props convexity%% !IdentChar I:(__ "on" __ @Term)?
     { return op('convex', f, I ?? op('keep'), { t: 'num', p: k === 'convex' ? 1n : -1n, q: 1n }); }
   // f is continuous at a, f is differentiable at a.
-  / f:Term __ "is" __ k:("continuous" / "differentiable") !IdentChar __ "at" __ a:Term
+  / f:Term __ "is" __ k:%%props regularity%% !IdentChar __ "at" __ a:Term
     { return op('regularAt', f, a, { t: 'num', p: k === 'continuous' ? 0n : 1n, q: 1n }); }
   // f is continuous [on I], f is differentiable [on I]: on all of its start set (or of I).
-  / f:Term __ "is" __ k:("continuous" / "differentiable") !IdentChar __ "on" __ I:Term
+  / f:Term __ "is" __ k:%%props regularity%% !IdentChar __ "on" __ I:Term
     { return op('regular', f, I, { t: 'num', p: k === 'continuous' ? 0n : 1n, q: 1n }); }
   // f is bounded [above / below] [on I]: decided by the table of variations.
   / f:Term __ "is" __ "bounded" !IdentChar dir:(__ @("above" / "below") !IdentChar)? I:(__ "on" __ @Term)?
@@ -239,25 +235,25 @@ Relation
 
 SubsetOp
   // ⊂ and subset are accepted for ⊆ (inclusion in the broad sense); a strict inclusion is ⊊.
-  = ("⊆" / "⊂" / ("subseteq" / "subset") !IdentChar) { return 'subseteq'; }
-  / ("⊊" / "subsetneq" !IdentChar) { return 'subsetneq'; }
+  = %%sym ⊆%% { return 'subseteq'; }
+  / %%sym ⊊%% { return 'subsetneq'; }
 
 RelOp
   = SubsetOp
-  / ("∉" / "notin" !IdentChar)   { return 'notin'; }
+  / %%sym ∉%%   { return 'notin'; }
   / In                           { return 'in'; }
-  / ("≤" / "<=")                 { return 'le'; }
-  / ("≥" / ">=")                 { return 'ge'; }
-  / ("≠" / "!=")                 { return 'neq'; }
+  / %%sym ≤%%                 { return 'le'; }
+  / %%sym ≥%%                 { return 'ge'; }
+  / %%sym ≠%%                 { return 'neq'; }
   // a ∣ b, a | b, a divides b: a divides b (integers).
-  / ("∣" / "|" !"|" / "divides" !IdentChar) { return 'divides'; }
+  / %%sym ∣%% { return 'divides'; }
   / "<"                          { return 'lt'; }
   / ">"                          { return 'gt'; }
   / "=" !">"                     { return 'eq'; }
 
-In = "∈" / "in" !IdentChar
+In = %%sym ∈%%
 
-Forall = "∀" / "forall" !IdentChar
+Forall = %%sym ∀%%
 
 // ------------------------------------------------------------ terms
 
@@ -272,8 +268,8 @@ Additive
 AddOp
   = "+" { return 'add'; }
   / [−-] { return 'sub'; }
-  / ("∪" / "union" !IdentChar) { return 'union'; }
-  / ("∖" / "\\") { return 'setminus'; }
+  / %%sym ∪%% { return 'union'; }
+  / %%sym ∖%% { return 'setminus'; }
 
 // * · / and ∩ intersection (binds tighter than ∪, as usual).
 // A space between two factors is a product too, as on paper: 2 cos(x), π cos(x), a b
@@ -309,16 +305,16 @@ Constant
   / "ⅇ" { return op('euler'); }
 
 MulOp
-  = ("*" / "·") { return 'mul'; }
+  = %%sym ·%% { return 'mul'; }
   / "/" { return 'div'; }
-  / ("∩" / "inter" !IdentChar) { return 'inter'; }
+  / %%sym ∩%% { return 'inter'; }
   // A × B: the Cartesian product (ASCII: times).
-  / ("×" / "times" !IdentChar) { return 'tprod'; }
+  / %%sym ×%% { return 'tprod'; }
   // a mod n: the remainder of the Euclidean division, in [0, |n|[.
   / "mod" !IdentChar { return 'mod'; }
 
 Unary
-  = ("-" / "−") _ u:Unary { return op('neg', u); }
+  = %%sym −%% _ u:Unary { return op('neg', u); }
   // A plus sign changes nothing: +∞, +3.
   / "+" _ u:Unary { return u; }
   / Power
@@ -363,7 +359,7 @@ Restriction
 
 Primary
   = Number
-  / ("π" / "pi" !IdentChar) { return op('pi'); }
+  / %%sym π%% { return op('pi'); }
   // ⅇ: Euler's number (e is left free for the user's own objects, as i is for ⅈ).
   / "ⅇ" { return op('euler'); }
   / name:BuiltinName _ "(" _ a:Term _ ")" { return op('fn:' + name, a); }
@@ -383,7 +379,7 @@ Primary
       const n = digits ?? { t: 'num', p: 10n, q: 1n };
       return unknown ? op('nsolve', prop, n, { t: 'sym', name: unknown }) : op('nsolve', prop, n);
     }
-  / ("∞" / "oo" !IdentChar) { return op('inf'); }
+  / %%sym ∞%% { return op('inf'); }
   // ⅈ: the imaginary unit (i is left free for the user's own objects).
   / "ⅈ" { return op('imag'); }
   / "∅" { return op('finite'); }
@@ -393,9 +389,9 @@ Primary
   / IntegerInterval
   / Interval
   / SetConst
-  / ("𝒫" / "Pow" !IdentChar) _ "(" _ e:Term _ ")" { return op('Pow', e); }
-  / ("𝓕_A" / "App" !IdentChar) _ "(" _ a:Term _ Arrow _ b:Term _ ")" { return op('FA', a, b); }
-  / ("𝓕" / "Fun" !IdentChar) _ "(" _ a:Term _ Arrow _ b:Term _ ")" { return op('Fun', a, b); }
+  / %%sym 𝒫%% _ "(" _ e:Term _ ")" { return op('Pow', e); }
+  / %%sym 𝓕_A%% _ "(" _ a:Term _ Arrow _ b:Term _ ")" { return op('FA', a, b); }
+  / %%sym 𝓕%% _ "(" _ a:Term _ Arrow _ b:Term _ ")" { return op('Fun', a, b); }
   // {x ∈ A | P}: the elements of A for which P holds (x is bound).
   / "{" _ x:Ident _ In _ set:Term _ "|" _ p:Prop _ "}" { return op('builder', { t: 'var', name: x }, set, bind(p, x)); }
   // {(x, y) ∈ A × B | P}: a set of pairs (or tuples) given by a condition.
@@ -409,7 +405,7 @@ Primary
   / "Im" _ "(" _ z:Term _ ")" { return op('fn:im', z); }
   // ƒ(A → B, x ↦ g(x)): a function given by its sets and its rule; ƒ(x ↦ g(x)): sets deduced,
   // within ℝ → ℝ, or within the sets given after "within".
-  / ("ƒ" / "fn" !IdentChar) _ "(" _ sets:(@Term _ Arrow _ @Term _ "," _)? x:Ident _ MapsTo _ body:Rule
+  / %%sym ƒ%% _ "(" _ sets:(@Term _ Arrow _ @Term _ "," _)? x:Ident _ MapsTo _ body:Rule
       within:(__ "within" __ @Term @(_ Arrow _ @Term)?)? _ ")"
     {
       if (sets && within) error('ƒ: give the sets either before the rule (exact sets) or after "within" (largest sets), not both');
@@ -418,10 +414,10 @@ Primary
       return lambda(x, body, start, arrival);
     }
   // ƒ(A → B, f): the rule of f with other sets (a restriction, or an extension).
-  / ("ƒ" / "fn" !IdentChar) _ "(" _ a:Term _ Arrow _ b:Term _ "," _ f:Term _ ")" { return op('restrict', f, a, b); }
+  / %%sym ƒ%% _ "(" _ a:Term _ Arrow _ b:Term _ "," _ f:Term _ ")" { return op('restrict', f, a, b); }
   // ƒ(f within A → B), ƒ(f within A): the rule of f, its start set deduced within A (its set of
   // definition there), its arrival set its image (within B, ℝ by default).
-  / ("ƒ" / "fn" !IdentChar) _ "(" _ f:Term __ "within" __ a:Term b:(_ Arrow _ @Term)? _ ")" { return op('restrict', f, op('auto', a), op('auto', b ?? R)); }
+  / %%sym ƒ%% _ "(" _ f:Term __ "within" __ a:Term b:(_ Arrow _ @Term)? _ ")" { return op('restrict', f, op('auto', a), op('auto', b ?? R)); }
   // D_f (dom(f) in ASCII): the set of the elements that have an image by f.
   // D_∂f, Im_∂f, Src_∂f, Tgt_∂f: of a derivative.
   / "D_" d:Derivative { return op('dom', d); }
@@ -473,7 +469,7 @@ Primary
   / "Rel" _ "(" _ e:Term _ "," _ g:Term _ ")" { return op('relmake', e, e, g); }
   / "Rel" _ "(" _ f:Term _ ")" { return op('relmake', f); }
   // GR(R) (𝒢ℛ(R)): the graph of a relation; DL_R, DR_R (DL(R), DR(R)): its domains on the left and on the right.
-  / ("GR" / "𝒢ℛ") _ "(" _ r:Term _ ")" { return op('relgraph', r); }
+  / %%sym 𝒢ℛ%% _ "(" _ r:Term _ ")" { return op('relgraph', r); }
   / "DL_" name:Ident { return op('reldl', { t: 'sym', name }); }
   / "DR_" name:Ident { return op('reldr', { t: 'sym', name }); }
   / "DL" _ "(" _ r:Term _ ")" { return op('reldl', r); }
@@ -493,9 +489,9 @@ Primary
   / k:("gcd" / "lcm") _ "(" _ items:TermList _ ")" { return op(k, ...items); }
   / "card" _ "(" _ a:Term _ ")" { return op('card', a); }
   // ℵ₀ = card(ℕ), 𝔠 = card(ℝ) (abbreviations); ℵ₁, the least uncountable cardinal.
-  / ("ℵ₀" / "aleph0" !IdentChar) { return op('card', { t: 'set', name: 'N' }); }
-  / ("𝔠" / "cont" !IdentChar) { return op('card', { t: 'set', name: 'R' }); }
-  / ("ℵ₁" / "aleph1" !IdentChar) { return op('aleph1'); }
+  / %%sym ℵ₀%% { return op('card', { t: 'set', name: 'N' }); }
+  / %%sym 𝔠%% { return op('card', { t: 'set', name: 'R' }); }
+  / %%sym ℵ₁%% { return op('aleph1'); }
   / "len" _ "(" _ a:Term _ ")" { return op('len', a); }
   // u_(n + 1): u(n + 1), for a function or a tuple u (u_n, u_1 are names, read u(n), u(1) the same way).
   / name:$([a-zA-Z] [a-zA-Z0-9']*) "_(" _ t:Term _ ")" { return op('apply', { t: 'sym', name }, t); }
@@ -511,13 +507,13 @@ Derivative
 
 // The point of a limit: ±∞, or a number, possibly from one side (0⁺, 0⁻; 0+, 0- in ASCII).
 LimitPoint
-  = s:("+" / "-")? _ ("∞" / "oo" !IdentChar) { return [s === '-' ? op('neg', op('inf')) : op('inf'), { t: 'num', p: 0n, q: 1n }]; }
+  = s:("+" / "-")? _ %%sym ∞%% { return [s === '-' ? op('neg', op('inf')) : op('inf'), { t: 'num', p: 0n, q: 1n }]; }
   / a:Term side:(_ @("⁺" / "⁻" / "+" / "-") &(_ (")" / ",")))?
     { return [a, { t: 'num', p: side === '⁺' || side === '+' ? 1n : side ? -1n : 0n, q: 1n }]; }
 
-Arrow = "→" / "->"
+Arrow = %%sym →%%
 
-MapsTo = "↦" / "|->"
+MapsTo = %%sym ↦%%
 
 // The rule of a function: one expression, or pieces "e if condition", separated by commas,
 // the last one possibly "e otherwise": x^2 if x < 0, 2x + 1 if 0 ≤ x < 3, 7 otherwise.
@@ -531,11 +527,11 @@ Piece
 
 // arcsin, arccos, arctan; asin, acos, atan are their short names.
 BuiltinName
-  = name:$("sqrt" / "exp" / "ln" / "sin" / "cos" / "tan" / "abs" / "arcsin" / "arccos" / "arctan") !IdentChar { return name; }
-  / name:$("asin" / "acos" / "atan") !IdentChar { return 'arc' + name.slice(1); }
+  = name:$%%commands builtin%% !IdentChar { return name; }
+  / name:$%%aliases builtin%% !IdentChar { return 'arc' + name.slice(1); }
 
 RoundingName
-  = name:$("round" / "floor" / "ceil") !IdentChar { return name; }
+  = name:$%%commands rounding%% !IdentChar { return name; }
 
 // ⟦a, b⟧, ⟦a, b⟦, ⟧a, b⟧, ⟧a, b⟦ ([[a, b]], [[a, b[[, ]]a, b]], ]]a, b[[ in ASCII): the integers of
 // [a, b], [a, b[, ]a, b], ]a, b[, that is [a, b] ∩ ℤ and so on; a and b may be any real numbers or ±∞.
@@ -566,11 +562,11 @@ SetConst
 OperandStart = [0-9(\[{√πⅈⅇ∞|]
 
 SetBase
-  = ("ℕ" / "NN" !IdentChar) { return { t: 'set', name: 'N' }; }
-  / ("ℤ" / "ZZ" !IdentChar) { return { t: 'set', name: 'Z' }; }
-  / ("ℚ" / "QQ" !IdentChar) { return { t: 'set', name: 'Q' }; }
-  / ("ℝ" / "RR" !IdentChar) { return { t: 'set', name: 'R' }; }
-  / ("ℂ" / "CC" !IdentChar) { return { t: 'set', name: 'C' }; }
+  = %%sym ℕ%% { return { t: 'set', name: 'N' }; }
+  / %%sym ℤ%% { return { t: 'set', name: 'Z' }; }
+  / %%sym ℚ%% { return { t: 'set', name: 'Q' }; }
+  / %%sym ℝ%% { return { t: 'set', name: 'R' }; }
+  / %%sym ℂ%% { return { t: 'set', name: 'C' }; }
 
 // Integers and decimals, with a point as decimal separator. A decimal is read
 // as an exact rational: 2.5 is 25/10 (reduced to 5/2 later), never a float.

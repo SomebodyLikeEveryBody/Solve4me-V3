@@ -81,6 +81,10 @@ console.log(`dist/web/index.html ${mb(html.length)} · dist/web/giac.js ${mb(gia
 // ------------------------------------------------------------------ tests
 
 if (process.argv.includes('--test')) {
+  // The catalogue against the grammar, then the scenarios.
+  await build({ ...node, entryPoints: ['tests/catalogue.test.ts'], outfile: 'dist/catalogue.test.cjs' });
+  const c = spawnSync(process.execPath, ['dist/catalogue.test.cjs'], { stdio: 'inherit' });
+  if (c.status !== 0) process.exit(c.status ?? 1);
   await build({ ...node, entryPoints: ['tests/scenarios.test.ts'], outfile: 'dist/scenarios.test.cjs' });
   const r = spawnSync(process.execPath, ['dist/scenarios.test.cjs'], { stdio: 'inherit' });
   process.exit(r.status ?? 1);

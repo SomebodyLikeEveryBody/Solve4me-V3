@@ -1,0 +1,2352 @@
+{
+ "$comment": "The vocabulary of S4M: the single source for the grammar (gen-parser.mjs fills its {{…}} marks), the engine's lists, the notebook editor, its palette and completion. tests/catalogue.test.ts checks it against the grammar.",
+ "symbols": [
+  {
+   "glyph": "∈",
+   "aliases": [
+    "in"
+   ],
+   "name": "element of",
+   "category": "sets",
+   "example": "x ∈ ℝ",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∉",
+   "aliases": [
+    "notin"
+   ],
+   "name": "not an element of",
+   "category": "sets",
+   "example": "x ∉ ℝ",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⊆",
+   "aliases": [
+    "⊂",
+    "subseteq",
+    "subset"
+   ],
+   "name": "subset of",
+   "category": "sets",
+   "example": "A ⊆ ℝ",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⊊",
+   "aliases": [
+    "subsetneq"
+   ],
+   "name": "proper subset of",
+   "category": "sets",
+   "example": "A ⊊ ℝ",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∀",
+   "aliases": [
+    "forall"
+   ],
+   "name": "for all",
+   "category": "logic",
+   "example": "Theorem T: ∀ x, x ∈ ℝ ⇒ x² ≥ 0",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∧",
+   "aliases": [
+    "and"
+   ],
+   "name": "and",
+   "category": "logic",
+   "example": "x > 0 ∧ x < 1",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∨",
+   "aliases": [
+    "or"
+   ],
+   "name": "or",
+   "category": "logic",
+   "example": "x < 0 ∨ x > 1",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "¬",
+   "aliases": [
+    "not"
+   ],
+   "name": "not",
+   "category": "logic",
+   "example": "¬(x > 0)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⇒",
+   "aliases": [
+    "=>"
+   ],
+   "name": "implies",
+   "category": "logic",
+   "example": "x > 1 ⇒ x > 0",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "≤",
+   "aliases": [
+    "<="
+   ],
+   "name": "less than or equal to",
+   "category": "comparison",
+   "example": "x ≤ 1",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "≥",
+   "aliases": [
+    ">="
+   ],
+   "name": "greater than or equal to",
+   "category": "comparison",
+   "example": "x ≥ 1",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "≠",
+   "aliases": [
+    "!="
+   ],
+   "name": "not equal to",
+   "category": "comparison",
+   "example": "x ≠ 1",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "→",
+   "aliases": [
+    "->"
+   ],
+   "name": "to: A → B",
+   "category": "functions",
+   "example": "𝓕(ℝ → ℝ)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "ℕ",
+   "aliases": [
+    "NN"
+   ],
+   "name": "natural numbers",
+   "category": "number sets",
+   "example": "x ∈ ℕ",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "ℤ",
+   "aliases": [
+    "ZZ"
+   ],
+   "name": "integers",
+   "category": "number sets",
+   "example": "x ∈ ℤ",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "ℚ",
+   "aliases": [
+    "QQ"
+   ],
+   "name": "rational numbers",
+   "category": "number sets",
+   "example": "x ∈ ℚ",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "ℝ",
+   "aliases": [
+    "RR"
+   ],
+   "name": "real numbers",
+   "category": "number sets",
+   "example": "x ∈ ℝ",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "ℂ",
+   "aliases": [
+    "CC"
+   ],
+   "name": "complex numbers",
+   "category": "number sets",
+   "example": "x ∈ ℂ",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "π",
+   "aliases": [
+    "pi"
+   ],
+   "name": "pi",
+   "category": "constants",
+   "example": "2π",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "ⅇ",
+   "aliases": [],
+   "name": "Euler's number",
+   "category": "constants",
+   "example": "ⅇ^2",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "ⅈ",
+   "aliases": [],
+   "name": "imaginary unit",
+   "category": "constants",
+   "example": "1 + ⅈ",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∞",
+   "aliases": [
+    "oo"
+   ],
+   "name": "infinity",
+   "category": "constants",
+   "example": "lim(f, +∞)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "𝒫",
+   "aliases": [
+    "Pow"
+   ],
+   "name": "power set: 𝒫(E)",
+   "category": "sets",
+   "example": "𝒫(ℝ)",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "𝓕_A",
+   "aliases": [
+    "App"
+   ],
+   "name": "set of maps: 𝓕_A(A → B)",
+   "category": "functions",
+   "example": "𝓕_A(ℝ → ℝ)",
+   "palette": true,
+   "reserved": false
+  },
+  {
+   "glyph": "ƒ",
+   "aliases": [
+    "fn"
+   ],
+   "name": "function defined by a rule: ƒ(x ↦ …)",
+   "category": "functions",
+   "example": "ƒ(x ↦ x^2)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "↦",
+   "aliases": [
+    "|->"
+   ],
+   "name": "maps to",
+   "category": "functions",
+   "example": "ƒ(x ↦ x^2)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∂",
+   "aliases": [],
+   "name": "derivative: ∂f, ∂(x^2), ∂_x(x·y)",
+   "category": "analysis",
+   "example": "∂(x^2)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⁺",
+   "aliases": [],
+   "name": "from the right: lim(g, x → 0⁺)",
+   "category": "analysis",
+   "example": "lim(g, x → 0⁺)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⁻",
+   "aliases": [],
+   "name": "from the left: lim(g, x → 0⁻)",
+   "category": "analysis",
+   "example": "lim(g, x → 0⁻)",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "×",
+   "aliases": [
+    "times"
+   ],
+   "name": "Cartesian product",
+   "category": "sets",
+   "example": "ℝ × ℝ",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⟦",
+   "aliases": [
+    "[["
+   ],
+   "name": "integer interval: ⟦a, b⟧",
+   "category": "sets",
+   "example": "⟦1, 5⟧",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "⟧",
+   "aliases": [
+    "]]"
+   ],
+   "name": "integer interval: ⟦a, b⟧",
+   "category": "sets",
+   "example": "⟦1, 5⟧",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "∘",
+   "aliases": [],
+   "name": "composition: f ∘ g",
+   "category": "functions",
+   "example": "f ∘ g",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "ℵ₀",
+   "aliases": [
+    "aleph0"
+   ],
+   "name": "aleph zero, the cardinal of ℕ",
+   "category": "cardinals",
+   "example": "card(ℕ) = ℵ₀",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "ℵ₁",
+   "aliases": [
+    "aleph1"
+   ],
+   "name": "aleph one",
+   "category": "cardinals",
+   "example": "ℵ₁ = 𝔠",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "𝔠",
+   "aliases": [
+    "cont"
+   ],
+   "name": "the cardinal of the continuum, card(ℝ)",
+   "category": "cardinals",
+   "example": "card(ℝ) = 𝔠",
+   "palette": true,
+   "reserved": true
+  },
+  {
+   "glyph": "𝓕",
+   "aliases": [
+    "Fun"
+   ],
+   "name": "set of functions: 𝓕(A → B)",
+   "category": "functions",
+   "example": "𝓕(ℝ → ℝ)",
+   "palette": false,
+   "reserved": false
+  },
+  {
+   "glyph": "∪",
+   "aliases": [
+    "union"
+   ],
+   "name": "union",
+   "category": "sets",
+   "example": "A ∪ B",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "∩",
+   "aliases": [
+    "inter"
+   ],
+   "name": "intersection",
+   "category": "sets",
+   "example": "A ∩ B",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "∖",
+   "aliases": [
+    "\\"
+   ],
+   "name": "set difference",
+   "category": "sets",
+   "example": "A ∖ B",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "∣",
+   "aliases": [
+    "|",
+    "divides"
+   ],
+   "name": "divides",
+   "category": "arithmetic",
+   "example": "3 ∣ 12",
+   "palette": false,
+   "reserved": true,
+   "guards": {
+    "|": "!\"|\""
+   }
+  },
+  {
+   "glyph": "·",
+   "aliases": [
+    "*"
+   ],
+   "name": "times",
+   "category": "operators",
+   "example": "2·x",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "−",
+   "aliases": [
+    "-"
+   ],
+   "name": "minus",
+   "category": "operators",
+   "example": "−x",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "∅",
+   "aliases": [],
+   "name": "empty set",
+   "category": "sets",
+   "example": "A = ∅",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "√",
+   "aliases": [],
+   "name": "square root: √x, sqrt(x)",
+   "category": "functions",
+   "example": "√2",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "𝒢ℛ",
+   "aliases": [
+    "GR"
+   ],
+   "name": "graph of a relation: GR(R)",
+   "category": "relations",
+   "example": "𝒢ℛ(R)",
+   "palette": false,
+   "reserved": true
+  },
+  {
+   "glyph": "₊",
+   "aliases": [],
+   "name": "non-negative part: ℝ₊",
+   "category": "number sets",
+   "example": "x ∈ ℝ₊",
+   "palette": false,
+   "reserved": true
+  }
+ ],
+ "words": [
+  {
+   "word": "Let",
+   "category": "statement",
+   "description": "declares or defines objects",
+   "reserved": true,
+   "example": "Let x ∈ ℝ"
+  },
+  {
+   "word": "Assume",
+   "category": "statement",
+   "description": "adds a hypothesis",
+   "reserved": true,
+   "example": "Assume x > 0"
+  },
+  {
+   "word": "Theorem",
+   "category": "statement",
+   "description": "adds a theorem",
+   "reserved": true,
+   "example": "Theorem T: ∀ x, x ∈ ℝ ⇒ x² ≥ 0"
+  },
+  {
+   "word": "Unset",
+   "category": "statement",
+   "description": "removes an object",
+   "reserved": true,
+   "example": "Unset x"
+  },
+  {
+   "word": "why",
+   "category": "statement",
+   "description": "answers a question with its proof",
+   "reserved": true,
+   "example": "why 1 < 2"
+  },
+  {
+   "word": "Why",
+   "category": "statement",
+   "description": "answers a question with its proof",
+   "reserved": true,
+   "example": "Why 1 < 2"
+  },
+  {
+   "word": "about",
+   "category": "statement",
+   "description": "what is known of an object",
+   "reserved": false,
+   "example": "about x"
+  },
+  {
+   "word": "all",
+   "category": "statement",
+   "description": "about x, all: with the study of a function",
+   "reserved": false,
+   "example": "about f, all"
+  },
+  {
+   "word": "such",
+   "category": "statement",
+   "description": "Let x ∈ E such that P",
+   "reserved": true,
+   "example": "Let x ∈ ℝ such that x > 0"
+  },
+  {
+   "word": "that",
+   "category": "statement",
+   "description": "Let x ∈ E such that P",
+   "reserved": true,
+   "example": "Let x ∈ ℝ such that x > 0"
+  },
+  {
+   "word": "st",
+   "category": "statement",
+   "description": "Let x ∈ E st P: such that",
+   "reserved": true,
+   "example": "Let x ∈ ℝ st x > 0"
+  },
+  {
+   "word": "over",
+   "category": "statement",
+   "description": "factor(P) over F",
+   "reserved": true,
+   "example": "factor(x^2 - 2) over ℝ"
+  },
+  {
+   "word": "forward",
+   "category": "statement",
+   "description": "Theorem T (forward): used to deduce",
+   "reserved": true,
+   "example": "Theorem T (forward): ∀ x, x ∈ ℝ ⇒ x² ≥ 0"
+  },
+  {
+   "word": "for",
+   "category": "statement",
+   "description": "solve P for x",
+   "reserved": true,
+   "example": "solve x^2 = 2 for x"
+  },
+  {
+   "word": "is",
+   "category": "property",
+   "description": "x is a property",
+   "reserved": true,
+   "example": "x is prime"
+  },
+  {
+   "word": "on",
+   "category": "property",
+   "description": "on an interval: f is increasing on I",
+   "reserved": true,
+   "example": "f is increasing on ℝ"
+  },
+  {
+   "word": "at",
+   "category": "property",
+   "description": "at a point: f is continuous at a",
+   "reserved": true,
+   "example": "f is continuous at 0"
+  },
+  {
+   "word": "within",
+   "category": "functions",
+   "description": "ƒ(x ↦ …, within A → B): the largest sets",
+   "reserved": true,
+   "example": "ƒ(x ↦ x^2 within ℝ → ℝ)"
+  },
+  {
+   "word": "if",
+   "category": "functions",
+   "description": "a piece of a rule: e if P",
+   "reserved": true,
+   "example": "ƒ(x ↦ x if x > 0, 0 otherwise)"
+  },
+  {
+   "word": "otherwise",
+   "category": "functions",
+   "description": "the last piece of a rule",
+   "reserved": true,
+   "example": "ƒ(x ↦ x if x > 0, 0 otherwise)"
+  },
+  {
+   "word": "strictly",
+   "category": "property",
+   "description": "f is strictly increasing on I",
+   "reserved": true,
+   "example": "f is strictly increasing on ℝ"
+  },
+  {
+   "word": "above",
+   "category": "property",
+   "description": "f is bounded above",
+   "reserved": true,
+   "example": "f is bounded above"
+  },
+  {
+   "word": "below",
+   "category": "property",
+   "description": "f is bounded below",
+   "reserved": true,
+   "example": "f is bounded below"
+  },
+  {
+   "word": "mod",
+   "category": "arithmetic",
+   "description": "a mod n: the remainder of the Euclidean division",
+   "reserved": true,
+   "example": "17 mod 5"
+  },
+  {
+   "word": "a",
+   "category": "property",
+   "description": "R is a strict order",
+   "reserved": false,
+   "example": "R is a strict order"
+  },
+  {
+   "word": "an",
+   "category": "property",
+   "description": "R is an equivalence",
+   "reserved": false,
+   "example": "R is an equivalence"
+  },
+  {
+   "word": "strict",
+   "category": "property",
+   "description": "R is a strict order",
+   "reserved": false,
+   "example": "R is a strict order"
+  }
+ ],
+ "properties": [
+  {
+   "name": "increasing",
+   "kinds": [
+    "function"
+   ],
+   "group": "monotone",
+   "signature": "f is [strictly] increasing on I",
+   "example": "f is increasing on ℝ",
+   "description": "x < y ⇒ f(x) ≤ f(y) on I",
+   "reserved": true
+  },
+  {
+   "name": "decreasing",
+   "kinds": [
+    "function"
+   ],
+   "group": "monotone",
+   "signature": "f is [strictly] decreasing on I",
+   "example": "f is decreasing on ℝ",
+   "description": "x < y ⇒ f(x) ≥ f(y) on I",
+   "reserved": true
+  },
+  {
+   "name": "monotonic",
+   "kinds": [
+    "function"
+   ],
+   "group": "monotone",
+   "signature": "f is [strictly] monotonic on I",
+   "example": "f is monotonic on ℝ",
+   "description": "increasing or decreasing on I",
+   "reserved": true
+  },
+  {
+   "name": "constant",
+   "kinds": [
+    "function"
+   ],
+   "group": "monotone",
+   "signature": "f is [strictly] constant on I",
+   "example": "f is constant on ℝ",
+   "description": "one value on I",
+   "reserved": true
+  },
+  {
+   "name": "positive",
+   "kinds": [
+    "function"
+   ],
+   "group": "sign",
+   "signature": "f is positive [on I]",
+   "example": "f is positive",
+   "description": "f > 0 on its start set (or on I)",
+   "reserved": true
+  },
+  {
+   "name": "negative",
+   "kinds": [
+    "function"
+   ],
+   "group": "sign",
+   "signature": "f is negative [on I]",
+   "example": "f is negative",
+   "description": "f < 0 on its start set (or on I)",
+   "reserved": true
+  },
+  {
+   "name": "nonnegative",
+   "kinds": [
+    "function"
+   ],
+   "group": "sign",
+   "signature": "f is nonnegative [on I]",
+   "example": "f is nonnegative",
+   "description": "f ≥ 0 on its start set (or on I)",
+   "reserved": true
+  },
+  {
+   "name": "nonpositive",
+   "kinds": [
+    "function"
+   ],
+   "group": "sign",
+   "signature": "f is nonpositive [on I]",
+   "example": "f is nonpositive",
+   "description": "f ≤ 0 on its start set (or on I)",
+   "reserved": true
+  },
+  {
+   "name": "convex",
+   "kinds": [
+    "function"
+   ],
+   "group": "convexity",
+   "signature": "f is convex [on I]",
+   "example": "f is convex",
+   "description": "∂²f ≥ 0 on its start set (or on I)",
+   "reserved": true
+  },
+  {
+   "name": "concave",
+   "kinds": [
+    "function"
+   ],
+   "group": "convexity",
+   "signature": "f is concave [on I]",
+   "example": "f is concave",
+   "description": "∂²f ≤ 0 on its start set (or on I)",
+   "reserved": true
+  },
+  {
+   "name": "continuous",
+   "kinds": [
+    "function"
+   ],
+   "group": "regularity",
+   "signature": "f is continuous [on I | at a]",
+   "example": "f is continuous on ℝ",
+   "description": "continuous on its start set, on I, or at a point",
+   "reserved": false
+  },
+  {
+   "name": "differentiable",
+   "kinds": [
+    "function"
+   ],
+   "group": "regularity",
+   "signature": "f is differentiable [on I | at a]",
+   "example": "f is differentiable on ℝ",
+   "description": "differentiable on its start set, on I, or at a point",
+   "reserved": false
+  },
+  {
+   "name": "bounded",
+   "kinds": [
+    "function"
+   ],
+   "group": "bounded",
+   "signature": "f is bounded [above | below] [on I]",
+   "example": "f is bounded",
+   "description": "from its table of variations",
+   "reserved": true
+  },
+  {
+   "name": "periodic",
+   "kinds": [
+    "function"
+   ],
+   "group": "other",
+   "signature": "f is periodic",
+   "example": "f is periodic",
+   "description": "f(x + T) = f(x) for some T > 0",
+   "reserved": false
+  },
+  {
+   "name": "even",
+   "kinds": [
+    "function",
+    "number"
+   ],
+   "group": "other",
+   "signature": "f is even · n is even",
+   "example": "f is even",
+   "description": "f(-x) = f(x); for a number, n ∈ 2ℤ",
+   "reserved": false
+  },
+  {
+   "name": "odd",
+   "kinds": [
+    "function",
+    "number"
+   ],
+   "group": "other",
+   "signature": "f is odd · n is odd",
+   "example": "f is odd",
+   "description": "f(-x) = -f(x); for a number, n ∈ 2ℤ + 1",
+   "reserved": false
+  },
+  {
+   "name": "injective",
+   "kinds": [
+    "function"
+   ],
+   "group": "other",
+   "signature": "f is injective",
+   "example": "f is injective",
+   "description": "f(x) = f(y) ⇒ x = y",
+   "reserved": false
+  },
+  {
+   "name": "surjective",
+   "kinds": [
+    "function"
+   ],
+   "group": "other",
+   "signature": "f is surjective",
+   "example": "f is surjective",
+   "description": "every element of the target is reached",
+   "reserved": false
+  },
+  {
+   "name": "bijective",
+   "kinds": [
+    "function"
+   ],
+   "group": "other",
+   "signature": "f is bijective",
+   "example": "f is bijective",
+   "description": "injective and surjective",
+   "reserved": false
+  },
+  {
+   "name": "prime",
+   "kinds": [
+    "number"
+   ],
+   "group": "number",
+   "signature": "n is prime",
+   "example": "7 is prime",
+   "description": "an integer ≥ 2 whose only positive divisors are 1 and itself",
+   "reserved": false
+  },
+  {
+   "name": "finite",
+   "kinds": [
+    "set"
+   ],
+   "group": "set",
+   "signature": "A is finite",
+   "example": "ℝ is finite",
+   "description": "a finite number of elements",
+   "reserved": false
+  },
+  {
+   "name": "infinite",
+   "kinds": [
+    "set"
+   ],
+   "group": "set",
+   "signature": "A is infinite",
+   "example": "ℝ is infinite",
+   "description": "not finite",
+   "reserved": false
+  },
+  {
+   "name": "countable",
+   "kinds": [
+    "set"
+   ],
+   "group": "set",
+   "signature": "A is countable",
+   "example": "ℝ is countable",
+   "description": "in bijection with a part of ℕ",
+   "reserved": false
+  },
+  {
+   "name": "reflexive",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is reflexive",
+   "example": "R is reflexive",
+   "description": "x ℛ x for every x",
+   "reserved": false
+  },
+  {
+   "name": "irreflexive",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is irreflexive",
+   "example": "R is irreflexive",
+   "description": "never x ℛ x",
+   "reserved": false,
+   "aliases": [
+    "antireflexive"
+   ]
+  },
+  {
+   "name": "symmetric",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is symmetric",
+   "example": "R is symmetric",
+   "description": "x ℛ y ⇒ y ℛ x",
+   "reserved": false
+  },
+  {
+   "name": "antisymmetric",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is antisymmetric",
+   "example": "R is antisymmetric",
+   "description": "x ℛ y ∧ y ℛ x ⇒ x = y",
+   "reserved": false
+  },
+  {
+   "name": "asymmetric",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is asymmetric",
+   "example": "R is asymmetric",
+   "description": "x ℛ y ⇒ not y ℛ x",
+   "reserved": false
+  },
+  {
+   "name": "transitive",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is transitive",
+   "example": "R is transitive",
+   "description": "x ℛ y ∧ y ℛ z ⇒ x ℛ z",
+   "reserved": false
+  },
+  {
+   "name": "antitransitive",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is antitransitive",
+   "example": "R is antitransitive",
+   "description": "x ℛ y ∧ y ℛ z ⇒ not x ℛ z",
+   "reserved": false
+  },
+  {
+   "name": "total",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is total",
+   "example": "R is total",
+   "description": "x ℛ y or y ℛ x for all x, y",
+   "reserved": false
+  },
+  {
+   "name": "left-total",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is left-total",
+   "example": "R is left-total",
+   "description": "every x of A is related to some y",
+   "reserved": false,
+   "op": "is:lefttotal"
+  },
+  {
+   "name": "right-total",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is right-total",
+   "example": "R is right-total",
+   "description": "every y of B is reached",
+   "reserved": false,
+   "op": "is:righttotal"
+  },
+  {
+   "name": "an equivalence",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is an equivalence",
+   "example": "R is an equivalence",
+   "description": "reflexive, symmetric and transitive",
+   "reserved": false,
+   "op": "is:equivalence"
+  },
+  {
+   "name": "an order",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is an order",
+   "example": "R is an order",
+   "description": "reflexive, antisymmetric and transitive",
+   "reserved": false,
+   "op": "is:order"
+  },
+  {
+   "name": "a strict order",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is a strict order",
+   "example": "R is a strict order",
+   "description": "irreflexive and transitive",
+   "reserved": false,
+   "op": "is:strictorder"
+  },
+  {
+   "name": "a total order",
+   "kinds": [
+    "relation"
+   ],
+   "group": "relation",
+   "signature": "R is a total order",
+   "example": "R is a total order",
+   "description": "an order, and total",
+   "reserved": false,
+   "op": "is:totalorder"
+  }
+ ],
+ "commands": [
+  {
+   "name": "sqrt",
+   "category": "functions",
+   "description": "square root",
+   "forms": [
+    {
+     "signature": "sqrt(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "exp",
+   "category": "functions",
+   "description": "exponential",
+   "forms": [
+    {
+     "signature": "exp(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "ln",
+   "category": "functions",
+   "description": "natural logarithm",
+   "forms": [
+    {
+     "signature": "ln(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "sin",
+   "category": "functions",
+   "description": "sine",
+   "forms": [
+    {
+     "signature": "sin(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "cos",
+   "category": "functions",
+   "description": "cosine",
+   "forms": [
+    {
+     "signature": "cos(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "tan",
+   "category": "functions",
+   "description": "tangent",
+   "forms": [
+    {
+     "signature": "tan(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "abs",
+   "category": "functions",
+   "description": "absolute value",
+   "forms": [
+    {
+     "signature": "abs(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin"
+  },
+  {
+   "name": "arcsin",
+   "category": "functions",
+   "description": "inverse of sin on [-π/2, π/2]",
+   "forms": [
+    {
+     "signature": "arcsin(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin",
+   "aliases": [
+    "asin"
+   ]
+  },
+  {
+   "name": "arccos",
+   "category": "functions",
+   "description": "inverse of cos on [0, π]",
+   "forms": [
+    {
+     "signature": "arccos(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin",
+   "aliases": [
+    "acos"
+   ]
+  },
+  {
+   "name": "arctan",
+   "category": "functions",
+   "description": "inverse of tan on ]-π/2, π/2[",
+   "forms": [
+    {
+     "signature": "arctan(x)",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number or an expression"
+      }
+     ]
+    }
+   ],
+   "reserved": true,
+   "group": "builtin",
+   "aliases": [
+    "atan"
+   ]
+  },
+  {
+   "name": "round",
+   "category": "numbers",
+   "description": "rounded to n decimal places",
+   "forms": [
+    {
+     "signature": "round(x [, n])",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number"
+      },
+      {
+       "name": "n",
+       "about": "a number of decimal places, 0 by default"
+      }
+     ],
+     "example": "round(π, 2)"
+    }
+   ],
+   "reserved": true,
+   "group": "rounding"
+  },
+  {
+   "name": "floor",
+   "category": "numbers",
+   "description": "largest integer ≤ x, at n decimal places",
+   "forms": [
+    {
+     "signature": "floor(x [, n])",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number"
+      },
+      {
+       "name": "n",
+       "about": "a number of decimal places, 0 by default"
+      }
+     ],
+     "example": "floor(π, 2)"
+    }
+   ],
+   "reserved": true,
+   "group": "rounding"
+  },
+  {
+   "name": "ceil",
+   "category": "numbers",
+   "description": "smallest integer ≥ x, at n decimal places",
+   "forms": [
+    {
+     "signature": "ceil(x [, n])",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number"
+      },
+      {
+       "name": "n",
+       "about": "a number of decimal places, 0 by default"
+      }
+     ],
+     "example": "ceil(π, 2)"
+    }
+   ],
+   "reserved": true,
+   "group": "rounding"
+  },
+  {
+   "name": "approx",
+   "category": "numbers",
+   "description": "a decimal value",
+   "forms": [
+    {
+     "signature": "approx(x [, digits])",
+     "args": [
+      {
+       "name": "x",
+       "about": "a number"
+      },
+      {
+       "name": "digits",
+       "about": "significant digits, 10 by default"
+      }
+     ],
+     "example": "approx(π, 5)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "Re",
+   "category": "numbers",
+   "description": "real part",
+   "forms": [
+    {
+     "signature": "Re(z)",
+     "args": [
+      {
+       "name": "z",
+       "about": "a complex number"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "Im",
+   "category": "numbers",
+   "description": "imaginary part",
+   "forms": [
+    {
+     "signature": "Im(z)",
+     "args": [
+      {
+       "name": "z",
+       "about": "a complex number"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "solve",
+   "category": "solving",
+   "description": "the solutions of an equation or an inequality",
+   "forms": [
+    {
+     "signature": "solve P [for x]",
+     "args": [
+      {
+       "name": "P",
+       "about": "an equation or an inequality"
+      },
+      {
+       "name": "x",
+       "about": "the unknown"
+      }
+     ],
+     "example": "solve x^2 = 2 for x"
+    },
+    {
+     "signature": "solve(P [for x])",
+     "args": [
+      {
+       "name": "P",
+       "about": "an equation or an inequality"
+      },
+      {
+       "name": "x",
+       "about": "the unknown"
+      }
+     ],
+     "example": "solve(x^2 = 2)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "nsolve",
+   "category": "solving",
+   "description": "numerical solutions, certified",
+   "forms": [
+    {
+     "signature": "nsolve P [for x] [, digits]",
+     "args": [
+      {
+       "name": "P",
+       "about": "an equation"
+      },
+      {
+       "name": "x",
+       "about": "the unknown"
+      },
+      {
+       "name": "digits",
+       "about": "significant digits"
+      }
+     ],
+     "example": "nsolve x^5 - x - 1 = 0"
+    },
+    {
+     "signature": "nsolve(P [for x] [, digits])",
+     "args": [
+      {
+       "name": "P",
+       "about": "an equation"
+      },
+      {
+       "name": "x",
+       "about": "the unknown"
+      },
+      {
+       "name": "digits",
+       "about": "significant digits"
+      }
+     ],
+     "example": "nsolve(x^5 - x - 1 = 0)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "lim",
+   "category": "analysis",
+   "description": "a limit",
+   "forms": [
+    {
+     "signature": "lim(g, x → a)",
+     "args": [
+      {
+       "name": "g",
+       "about": "an expression in x"
+      },
+      {
+       "name": "x",
+       "about": "the variable"
+      },
+      {
+       "name": "a",
+       "about": "a number, a⁺, a⁻, +∞ or -∞"
+      }
+     ],
+     "example": "lim(1/x, x → 0⁺)"
+    },
+    {
+     "signature": "lim(f, a)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "a",
+       "about": "a number, a⁺, a⁻, +∞ or -∞"
+      }
+     ],
+     "example": "lim(f, +∞)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "derivative",
+   "category": "analysis",
+   "description": "the derivative: ∂",
+   "forms": [
+    {
+     "signature": "derivative(g [, x] [, n])",
+     "args": [
+      {
+       "name": "g",
+       "about": "a function or an expression"
+      },
+      {
+       "name": "x",
+       "about": "the variable"
+      },
+      {
+       "name": "n",
+       "about": "the order, 1 by default"
+      }
+     ],
+     "example": "derivative(x^3, x, 2)"
+    }
+   ],
+   "reserved": true,
+   "aliases": [
+    "deriv"
+   ]
+  },
+  {
+   "name": "variations",
+   "category": "analysis",
+   "description": "the table of variations",
+   "forms": [
+    {
+     "signature": "variations f [on I]",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "variations f"
+    },
+    {
+     "signature": "variations(f [, on I])",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "variations(f)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "signs",
+   "category": "analysis",
+   "description": "the table of signs",
+   "forms": [
+    {
+     "signature": "signs f [on I]",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function or an expression"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "signs f"
+    },
+    {
+     "signature": "signs(f [, on I])",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function or an expression"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "signs(f)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "asymptotes",
+   "category": "analysis",
+   "description": "the asymptotes of a graph",
+   "forms": [
+    {
+     "signature": "asymptotes f [on I]",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "asymptotes f"
+    },
+    {
+     "signature": "asymptotes(f [, on I])",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "asymptotes(f)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "graph",
+   "category": "analysis",
+   "description": "the graph of one function or more, with their intersections",
+   "forms": [
+    {
+     "signature": "graph f, g, … [on I]",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "g",
+       "about": "other functions"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "graph f, g"
+    },
+    {
+     "signature": "graph(f, g, … [, on I])",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "g",
+       "about": "other functions"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "graph(f, g)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "tangent",
+   "category": "analysis",
+   "description": "the tangent to the graph of f at a",
+   "forms": [
+    {
+     "signature": "tangent(f, a)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function defined by a rule"
+      },
+      {
+       "name": "a",
+       "about": "a point of its start set"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "compose",
+   "category": "functions",
+   "description": "the composition f ∘ g",
+   "forms": [
+    {
+     "signature": "compose(f, g)",
+     "args": [
+      {
+       "name": "f",
+       "about": "applied second"
+      },
+      {
+       "name": "g",
+       "about": "applied first"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "max",
+   "category": "analysis",
+   "description": "the maximum of a function",
+   "forms": [
+    {
+     "signature": "max(f [, I])",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "max(f)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "min",
+   "category": "analysis",
+   "description": "the minimum of a function",
+   "forms": [
+    {
+     "signature": "min(f [, I])",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "I",
+       "about": "an interval"
+      }
+     ],
+     "example": "min(f)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "dom",
+   "category": "functions",
+   "description": "D_f, the domain of a function",
+   "forms": [
+    {
+     "signature": "dom(f)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function defined by a rule"
+      }
+     ]
+    },
+    {
+     "signature": "D_f",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function defined by a rule"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "im",
+   "category": "functions",
+   "description": "Im_f, the image of a function",
+   "forms": [
+    {
+     "signature": "im(f)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function defined by a rule"
+      }
+     ]
+    },
+    {
+     "signature": "Im_f",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function defined by a rule"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "src",
+   "category": "functions",
+   "description": "Src_f, the start set of a function",
+   "forms": [
+    {
+     "signature": "src(f)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      }
+     ]
+    },
+    {
+     "signature": "Src_f",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "tgt",
+   "category": "functions",
+   "description": "Tgt_f, the target set of a function",
+   "forms": [
+    {
+     "signature": "tgt(f)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      }
+     ]
+    },
+    {
+     "signature": "Tgt_f",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "Pow",
+   "category": "sets",
+   "description": "𝒫(E), the set of the parts of E",
+   "forms": [
+    {
+     "signature": "Pow(E)",
+     "args": [
+      {
+       "name": "E",
+       "about": "a set"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "Fun",
+   "category": "functions",
+   "description": "𝓕(A → B), the functions from A to B",
+   "forms": [
+    {
+     "signature": "Fun(A -> B)",
+     "args": [
+      {
+       "name": "A",
+       "about": "the start set"
+      },
+      {
+       "name": "B",
+       "about": "the target set"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "App",
+   "category": "functions",
+   "description": "𝓕_A(A → B), the maps from A to B",
+   "forms": [
+    {
+     "signature": "App(A -> B)",
+     "args": [
+      {
+       "name": "A",
+       "about": "the start set"
+      },
+      {
+       "name": "B",
+       "about": "the target set"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "fn",
+   "category": "functions",
+   "description": "ƒ, a function defined by a rule",
+   "forms": [
+    {
+     "signature": "fn(x |-> g)",
+     "args": [
+      {
+       "name": "x",
+       "about": "the variable"
+      },
+      {
+       "name": "g",
+       "about": "the rule: an expression, or pieces e if P, …, e otherwise"
+      }
+     ],
+     "example": "fn(x |-> x^2)"
+    },
+    {
+     "signature": "fn(A -> B, x |-> g)",
+     "args": [
+      {
+       "name": "A",
+       "about": "the start set"
+      },
+      {
+       "name": "B",
+       "about": "the target set"
+      },
+      {
+       "name": "x",
+       "about": "the variable"
+      },
+      {
+       "name": "g",
+       "about": "the rule"
+      }
+     ],
+     "example": "fn(RR -> RR, x |-> x^2)"
+    },
+    {
+     "signature": "fn(x |-> g within A -> B)",
+     "args": [
+      {
+       "name": "x",
+       "about": "the variable"
+      },
+      {
+       "name": "g",
+       "about": "the rule"
+      },
+      {
+       "name": "A",
+       "about": "the largest start set"
+      },
+      {
+       "name": "B",
+       "about": "the largest target set"
+      }
+     ],
+     "example": "fn(x |-> 1/x within RR -> RR)"
+    },
+    {
+     "signature": "fn(A -> B, f)",
+     "args": [
+      {
+       "name": "A",
+       "about": "the new start set"
+      },
+      {
+       "name": "B",
+       "about": "the new target set"
+      },
+      {
+       "name": "f",
+       "about": "a function"
+      }
+     ],
+     "example": "fn(RR -> RR, f)"
+    },
+    {
+     "signature": "fn(f within A -> B)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function"
+      },
+      {
+       "name": "A",
+       "about": "the largest start set"
+      },
+      {
+       "name": "B",
+       "about": "the largest target set"
+      }
+     ],
+     "example": "fn(f within RR -> RR)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "Rel",
+   "category": "relations",
+   "description": "a binary relation",
+   "forms": [
+    {
+     "signature": "Rel(A → B, G)",
+     "args": [
+      {
+       "name": "A",
+       "about": "the start set"
+      },
+      {
+       "name": "B",
+       "about": "the target set"
+      },
+      {
+       "name": "G",
+       "about": "its graph, a part of A × B"
+      }
+     ],
+     "example": "Rel(ℝ → ℝ, {(1, 4)})"
+    },
+    {
+     "signature": "Rel(E, G)",
+     "args": [
+      {
+       "name": "E",
+       "about": "the set, on both sides"
+      },
+      {
+       "name": "G",
+       "about": "its graph, a part of E × E"
+      }
+     ],
+     "example": "Rel(ℝ, {(1, 4)})"
+    },
+    {
+     "signature": "Rel(f)",
+     "args": [
+      {
+       "name": "f",
+       "about": "a function: x ℛ y ⇔ y = f(x)"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "GR",
+   "category": "relations",
+   "description": "the graph of a relation: 𝒢ℛ",
+   "forms": [
+    {
+     "signature": "GR(R)",
+     "args": [
+      {
+       "name": "R",
+       "about": "a relation"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "DL",
+   "category": "relations",
+   "description": "DL_R, the left domain of a relation",
+   "forms": [
+    {
+     "signature": "DL(R)",
+     "args": [
+      {
+       "name": "R",
+       "about": "a relation"
+      }
+     ]
+    },
+    {
+     "signature": "DL_R",
+     "args": [
+      {
+       "name": "R",
+       "about": "a relation"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "DR",
+   "category": "relations",
+   "description": "DR_R, the right domain of a relation",
+   "forms": [
+    {
+     "signature": "DR(R)",
+     "args": [
+      {
+       "name": "R",
+       "about": "a relation"
+      }
+     ]
+    },
+    {
+     "signature": "DR_R",
+     "args": [
+      {
+       "name": "R",
+       "about": "a relation"
+      }
+     ]
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "compl",
+   "category": "relations",
+   "description": "the complementary relation ¬R",
+   "forms": [
+    {
+     "signature": "compl(R)",
+     "args": [
+      {
+       "name": "R",
+       "about": "a relation"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "card",
+   "category": "sets",
+   "description": "the number of elements of a set (a cardinal if it is infinite)",
+   "forms": [
+    {
+     "signature": "card(A)",
+     "args": [
+      {
+       "name": "A",
+       "about": "a set"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "len",
+   "category": "tuples",
+   "description": "the length of a tuple",
+   "forms": [
+    {
+     "signature": "len(p)",
+     "args": [
+      {
+       "name": "p",
+       "about": "a tuple"
+      }
+     ]
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "factor",
+   "category": "arithmetic",
+   "description": "a decomposition into factors",
+   "forms": [
+    {
+     "signature": "factor(n)",
+     "args": [
+      {
+       "name": "n",
+       "about": "an integer or a rational"
+      }
+     ],
+     "example": "factor(360)"
+    },
+    {
+     "signature": "factor(P) over F",
+     "args": [
+      {
+       "name": "P",
+       "about": "a polynomial"
+      },
+      {
+       "name": "F",
+       "about": "ℚ, ℝ or ℂ"
+      }
+     ],
+     "example": "factor(x^2 - 2) over ℝ"
+    }
+   ],
+   "reserved": false
+  },
+  {
+   "name": "divisors",
+   "category": "arithmetic",
+   "description": "the positive divisors of n",
+   "forms": [
+    {
+     "signature": "divisors(n)",
+     "args": [
+      {
+       "name": "n",
+       "about": "a nonzero integer"
+      }
+     ],
+     "example": "divisors(12)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "gcd",
+   "category": "arithmetic",
+   "description": "the greatest common divisor",
+   "forms": [
+    {
+     "signature": "gcd(a, b, …)",
+     "args": [
+      {
+       "name": "a",
+       "about": "an integer"
+      },
+      {
+       "name": "b",
+       "about": "other integers"
+      }
+     ],
+     "example": "gcd(12, 18)"
+    }
+   ],
+   "reserved": true
+  },
+  {
+   "name": "lcm",
+   "category": "arithmetic",
+   "description": "the least common multiple",
+   "forms": [
+    {
+     "signature": "lcm(a, b, …)",
+     "args": [
+      {
+       "name": "a",
+       "about": "an integer"
+      },
+      {
+       "name": "b",
+       "about": "other integers"
+      }
+     ],
+     "example": "lcm(4, 6)"
+    }
+   ],
+   "reserved": true
+  }
+ ]
+}
