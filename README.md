@@ -42,6 +42,7 @@ Requires Node 18 or later. Giac (computer algebra, WebAssembly) is only loaded t
 | `why x ∈ ℝ` | same | question with its proof; for an Independent answer, the two examples and the hypotheses on the objects involved |
 | `about x` | same | what is known about `x`: its declaration or definition (`D_f`, `Im_f` for a function), then each hypothesis that mentions it, with its statement number |
 | `about x, all` | same | the same, then the **possible values** of `x` and the facts the engine deduced about it, each with its justification (`n ∈ {-1, 1}   [Solutions in ℤ of n^2 = 1]`) |
+| `about ƒ(x ↦ x^3)`, `about f ∘ g, all`, `about (1, 4, 2)` | `about fn(x \|-> x^3)` | the same for a function without a name, named for the study by a name not taken (`g = ƒ(ℝ → ℝ, x ↦ x^3)`) |
 | `2*a` | same | evaluation: exact value, simplified |
 | `approx(√2)`, `approx(√2, 30)` | `approx(sqrt(2), 30)` | decimal value, n significant digits (10 by default); a complex number has its real part and the coefficient of ⅈ approximated separately, each with n digits: `approx(√2 + πⅈ, 3)` = `1.41 + 3.14ⅈ` |
 | `round(√2, 3)` | `round(sqrt(2), 3)` | exact rounding at the n-th decimal place (0 by default), part by part for a complex number; also `floor`, `ceil` (real numbers only) |
@@ -62,6 +63,7 @@ Requires Node 18 or later. Giac (computer algebra, WebAssembly) is only loaded t
 | `Im_f` | `im(f)` | the image of f, `f(D_f)` |
 | `Src_f`, `Tgt_f` | `src(f)`, `tgt(f)` | the start set and the arrival set of f (source, target), from its rule or its declaration `f ∈ 𝓕(A → B)` |
 | `ƒ(A → B, f)`, `f\|_A`, `f\|_A → B` | `fn(A -> B, f)`, `f\|_A`, `f\|_A -> B` | the rule of f with other sets: restriction or extension (`f\|_A` keeps the arrival set of f) |
+| `ƒ(f within A → B)`, `ƒ(f within A)` | `fn(f within A -> B)` | the rule of f, its start set its set of definition in A, its arrival set its image (in B, ℝ by default) |
 | `f(A)`, A a set | same | the image of A by f |
 | `2ℤ`, `2ℤ + 1`, `ⅈℝ₊`, `πℤ + π/2` | `2ZZ`, `2ZZ + 1`… | a set multiplied by a number and shifted, `a·S + b = {a·s + b \| s ∈ S}`: `x ∈ a·S + b ⇔ (x - b)/a ∈ S`. `ℝ + 1` is refused (it is ℝ itself: `ℝ ∖ {1}` is meant) |
 | `A + B`, `A - B` (two sets) | same | the sums `{a + b \| a ∈ A, b ∈ B}` and the differences `{a - b}` (Minkowski), see [Sums of sets](#sums-of-sets-and-periodic-sets) |
@@ -71,7 +73,7 @@ Requires Node 18 or later. Giac (computer algebra, WebAssembly) is only loaded t
 | `Re(z)`, `Im(z)` | same | real part, imaginary part |
 | `a < b ≤ c` | same | a chain: `a < b ∧ b ≤ c` |
 | `2x`, `3x^2`, `2(x + 1)` | same | a number written right before what it multiplies |
-| `2 cos(x)`, `π cos(x)`, `a b`, `1/2 x^2` | same | a space between two factors is a product, read like `·` from left to right: `1/2 x` is `(1/2)·x`, while `1/2x`, glued, is `1/(2·x)`; `ab` is a name, `x -y` a subtraction. Refused: two numbers (`2 3`), two functions (`f g`: the composition will be `∘`), two sets (`ℝ ℤ`), and `cos x` (write `cos(x)`) |
+| `2 cos(x)`, `π cos(x)`, `a b`, `1/2 x^2` | same | a space between two factors is a product, read like `·` from left to right: `1/2 x` is `(1/2)·x`, while `1/2x`, glued, is `1/(2·x)`; `ab` is a name, `x -y` a subtraction. Refused: two numbers (`2 3`), two functions (`f g`: the composition is `∘`), two sets (`ℝ ℤ`: the Cartesian product is `×`), and `cos x` (write `cos(x)`) |
 | `ℝ₊`, `ℝ*`, `ℝ₊*` (also for ℕ, ℤ, ℚ; `ℂ*`) | `RR+`, `RR*`, `RR+*` | non-negative, non-zero, positive elements: `ℝ₊ = [0, +∞[`, `ℝ* = ℝ ∖ {0}`, `ℝ₊* = ]0, +∞[`, `ℤ₊ = ℤ ∩ [0, +∞[`, `ℕ₊ = ℕ`. `ℂ₊` does not exist (no order on ℂ). In ASCII the mark is read as such only when no operand follows (`RR + 1` is an addition, refused) |
 | `∅`, `+∞`, `-∞`, `ⅈ` | `oo`, `+oo`, `-oo` | empty set, infinity (interval bounds: `[0, +∞[`, `]-∞, 3]`), imaginary unit (`i` stays free for the user's objects) |
 | `solve P`, `solve P for x`, `solve(P)` | | solutions of an equation or inequality, see below |
@@ -80,6 +82,33 @@ Requires Node 18 or later. Giac (computer algebra, WebAssembly) is only loaded t
 | `∈ ∉ ⊆ ⊊ ≤ ≥ ≠ ∧ ∨ ¬ ⇒ ∀` | `in notin subseteq subsetneq <= >= != and or not => forall` | `⊆` is the inclusion in the broad sense, `⊊` the strict one; `⊆` and `subset` are accepted for `⊆`, which is how it is shown |
 | `ℕ ℤ ℚ ℝ ℂ` | `NN ZZ QQ RR CC` | |
 | `2.5`, `5/2` | same | decimals (point separator) and fractions, both exact rationals |
+| `(a, b, c)`, `(a,)`, `()` | same | a tuple, a 1-tuple, the 0-tuple; `(a)` is `a` in brackets, see [Tuples](#tuples) |
+| `p_1`, `u_n`, `u_(n + 1)` | same | `p(1)`, `u(n)`, `u(n + 1)`, p or u being a function or a tuple |
+| `Let (a, b) := p` | same | the components of a tuple, named |
+| `A × B`, `A × B × C`, `(A × B) × C` | `A times B` | Cartesian products: the pairs, the triples, the pairs whose first component is a pair |
+| `ℝ²`, `ℝ^n`, `ℝ^{1, 2}` | `RR^2` | the n-tuples of reals; `E^A`, A a set, is `𝓕(A → E)` |
+| `⟦1, n⟧`, `⟦1, n⟦`, `⟧0, n⟧`, `⟧a, b⟦` | `[[1, n]]`, `[[1, n[[`, `]]0, n]]`, `]]a, b[[` | intervals of integers: `⟦a, b⟧ = [a, b] ∩ ℤ`, any real bounds or ±∞ (`⟦1, π⟧ = {1, 2, 3}`, `⟦0, +∞⟦ = ℕ`) |
+| `card(A)`, `len(p)` | same | the number of elements of a finite set, the length of a tuple |
+| `factor(n)` | same | n, an integer or a rational, in prime factors: `factor(360)` = `2³·3²·5`, `factor(12/35)` = `2²·3·5⁻¹·7⁻¹`; `why factor(n)` checks the product and each prime. In an expression it is n. See [Arithmetic](#arithmetic) |
+| `divisors(n)`, `gcd(a, b, …)`, `lcm(a, b, …)` | same | the positive divisors (a finite set: `card(divisors(360)) = 24`), the greatest common divisor, the least common multiple |
+| `a mod n` | same | the remainder of the Euclidean division, in `[0, \|n\|[`: `-17 mod 5 = 3` |
+| `a ∣ b` | `a \| b`, `a divides b` | a divides b: `b ∈ aℤ` (`0 ∣ b` is `b = 0`), between integers |
+| `Rel(A → B, G)`, `Rel(E, G)`, `Rel(f)` | `Rel(A -> B, G)` | a binary relation of graph G ⊆ A × B, see [Relations](#relations) |
+| `x R y`, `R(x, y)` | same | x related to y by R |
+| `GR(R)`, `DL_R`, `DR_R`, `[x]_R` | same | its graph, its domains on the left and on the right, the elements related to x |
+| `R⁻¹`, `¬R`, `S ∘ R` | `R^-1`, `compl(R)` | the inverse, the complementary, the composition (R first) |
+| `{(x, y) ∈ A × B \| P}` | same | a set of pairs given by a condition |
+| `f is increasing on I`, `strictly decreasing`, `monotonic`, `constant` | same | properties of a function, see [Tables of variations](#tables-of-variations); `on I` is required |
+| `f is positive`, `negative`, `nonnegative`, `nonpositive` (`on I` optional) | same | `> 0`, `< 0`, `≥ 0`, `≤ 0` on the start set (or on I) |
+| `f is convex`, `concave` (`on I` optional) | same | from the sign of `∂²f` |
+| `f is continuous`, `differentiable` (`on I` or `at a` optional) | same | on the start set, on I, or at a point |
+| `f is bounded`, `bounded above`, `bounded below` (`on I` optional) | same | from the table of variations |
+| `f is periodic`, `even`, `odd`, `injective`, `surjective`, `bijective` | same | other properties of a function |
+| `n is prime` | same | an integer ≥ 2 whose only positive divisors are 1 and n: `91 is prime` is False, `91 = 7·13` |
+| `n is even`, `n is odd`, n a number | same | `n ∈ 2ℤ`, `n ∈ 2ℤ + 1`: `7 is odd`, and `2n + 1 is odd` for `n ∈ ℤ` |
+| `A is finite`, `infinite`, `countable` | same | properties of a set |
+| `R is reflexive`, `irreflexive` (`antireflexive`), `symmetric`, `antisymmetric`, `asymmetric`, `transitive`, `antitransitive`, `total`, `left-total`, `right-total`, `an equivalence`, `an order`, `a strict order`, `a total order` | same | properties of a relation, see [Relations](#relations); any other word after `is` is refused for a relation, with the nearest name |
+| `x is P`, any other word P | same | a property with no meaning for the engine, free for hypotheses and theorems (`Assume f is nice`): a question on it is decided only from them, Unknown otherwise |
 
 A line starting with `#` is a comment.
 
@@ -233,6 +262,14 @@ An expression alone, `solve x^2 - 4` or `solve((x^2 - 1)/(x - 1))`, stands for `
 
 **Equations with ln, exp, √** on ℝ are solved by inverting them, once the constants are moved: `2ln(x) - 1 = 0` gives `ln(x) = 1/2`, then `x = ⅇ^(1/2)` (`ln(u) = k ⇔ u = ⅇ^k`); `exp(u) = k ⇔ u = ln(k)` for k > 0 (no solution for k ≤ 0); `√u = k ⇔ u = k²` for k ≥ 0. A product equal to 0 loses its factors that never vanish (`exp(…)`, a nonzero number) and is split into the others: `x·exp(x) = 0` gives `{0}`.
 
+**Inequalities with ln, exp, √** are solved the same way, the three being increasing, once the constants are moved (dividing or multiplying by a negative number, or a minus sign, turns the direction over: `-2exp(x) + 1 > 0` gives `exp(x) < 1/2`):
+
+- `ⅇ^u ⋚ k ⇔ u ⋚ ln(k)` for k > 0; for k ≤ 0, `ⅇ^u < k` never holds and `ⅇ^u > k` always does;
+- `ln(u) < k ⇔ 0 < u < ⅇ^k` (u > 0 is kept), `ln(u) > k ⇔ u > ⅇ^k`: `ln(x) < 1` gives `]0, ⅇ[`, `ln(x² - 1) > 0` gives `]-∞, -√2[ ∪ ]√2, +∞[`;
+- `√u < k ⇔ 0 ≤ u < k²` for k > 0, never for k < 0 (and `√u ≤ 0 ⇔ u = 0`); `√u > k ⇔ u > k²` for k ≥ 0, and `u ≥ 0` for k < 0.
+
+The conditions found are solved in turn (again by an inverse, or as polynomial or rational inequalities) and their solutions intersected, irrational ends included (`]0, ⅇ[`). Each step is in the justification. Not handled yet: a power of exp, such as `exp(x)² > 1`, and ln, exp or √ on both sides.
+
 **Rational equations and inequalities** (`1/x = 42`, `(x - 1)/(x + 2) ≥ 0`): the denominators as written must not be 0, their roots are taken out (`(x² - 1)/(x - 1) = 0` gives `{-1}`, not `{-1, 1}`); then, on one fraction `A/B ⋈ 0`, an equation is `A ⋈ 0 ∧ B ≠ 0` and an inequality `A·B ⋈ 0 ∧ B ≠ 0` (same sign where `B ≠ 0`), solved as a polynomial.
 
 - `Let x := 42`: the value is tested, `{42}` or `∅`.
@@ -308,6 +345,47 @@ y ∈ ]0.7390851332, +∞[   [Approximate solutions in ℝ of cos(y) < y, 10 sig
 
 `nsolve sin(x) = 1/2` on ℝ says that the solutions are infinitely many, and gives them exactly.
 
+### Tuples
+
+A **tuple** `(a, b, c)` is the function from ⟦1, 3⟧ to `{a, b, c}` that gives a at 1, b at 2, c at 3: its start set is ⟦1, n⟧, its arrival set its image. `(a,)` is a 1-tuple and `()` the 0-tuple, the empty function; `(a)` is only a in brackets, so `(1) = 1` but `(1,) ≠ 1`.
+
+- **Equality**: component by component, the lengths first: `(1, 2) ≠ (2, 1)`, `(1, 1) ≠ (1,)`. A tuple is neither a number nor a set: `(1, 2) = {1, 2}` is False.
+- **Components**: `p_1`, `p(1)`; `u_(n + 1)` with an expression (`u_n+1` is `u_n + 1`); `m_1_2` is `(m_1)_2`. An index outside ⟦1, n⟧ is an error: `p_4: 4 ∉ Src_p = ⟦1, 3⟧`. `p_k` is `p(k)` for any function p, so `u_n` is the n-th term of a sequence `u`. `Let (a, b, c) := p` names the components.
+- **As a function**: `Src_p = ⟦1, n⟧`, `Im_p = Tgt_p = {a, b, c}`; `f ∘ p = (f(a), f(b), f(c))` when every component is in Src_f. A function from {1, 2, 3} onto the set of its values is the tuple of its values: `ƒ(k ↦ k^2 within {1, 2, 3} → ℝ) = (1, 4, 9)` is True, while `ƒ({1, 2, 3} → ℝ, k ↦ k^2) = (1, 4, 9)` is False, with `the same values, not the same arrival set`.
+- **Names**: when p is a function, `p_1` is `p(1)` and cannot be declared (`Let p_1 := 42` is refused), and a function p cannot be declared once an object `p_…` exists: `p_1` means one thing, whatever the order of the declarations. `D_f`, `Src_f`, `Tgt_f`, `Im_f` keep their meaning.
+- **Sets of tuples**: `Eⁿ` (`E^n`, n a natural number) is the set of the n-tuples of elements of E, and `A × B × C` the set of the triples (a, b, c), a ∈ A, b ∈ B, c ∈ C; brackets keep their meaning: `(A × B) × C` holds the pairs ((a, b), c). Membership is decided component by component: `(1, π) ∈ ℤ × ℝ`, and `((1, 2), 3) ∉ ℝ × ℝ × ℝ`. `E⁰ = {()}`. `E^A`, A a set, is another operation: `𝓕(A → E)`, the functions from A to E, so `(1, 2) ∈ ℝ²` but `(1, 2) ∉ ℝ^{1, 2}` (its arrival set is {1, 2}, not ℝ).
+- **Generic tuples**: `Let p ∈ ℝ²` declares p as the tuple `(p_1, p_2)` of two generic reals: `p_1 ∈ ℝ` is True, `p = (1, 2)` Independent; `Let r ∈ ℝ × ℤ such that r_1 = 3` works as for numbers.
+- **No operations** on tuples: a tuple is not a vector. The sum and the product by a number will come with vector spaces, where the same tuple of coordinates stands for different vectors in different spaces or bases.
+- **card, len**: `card(A)` is the number of elements of a finite set (duplicates counted once; `card(𝒫(A)) = 2^card(A)`, products, `card(𝓕_A(A → B)) = card(B)^card(A)`, `card(𝓕(A → B)) = (card(B) + 1)^card(A)`, a function having an image or none at each element); for an infinite set it is not a number (`card(ℕ) + 1` is an error) but a cardinal, compared with others (below). `len(p)` is the length of a tuple.
+- **Infinite cardinals**: `card(A) = card(B)` means a bijection between A and B, `card(A) ≤ card(B)` an injection from A into B (an order, by Cantor–Schröder–Bernstein), `<` the strict order. The sets recognized get their cardinal in the sequence card(ℕ) < card(ℝ) = card(𝒫(ℕ)) < card(𝒫(ℝ)) < … (each one the cardinal of the parts of the one before, a theorem: the continuum hypothesis is never needed):
+  - countable: ℕ, ℤ, ℚ, `2ℤ + 1`, an infinite part of a countable set (`⟦0, +∞⟦`, `{x ∈ ℤ | …}`), `ℕ × ℕ`, finite unions and products;
+  - the power of the continuum: ℝ, ℂ, an interval with two different ends, `ℝ ∖ ℚ`, `ℝ²`, `𝒫(ℕ)`, `𝓕_A(ℕ → {0, 1})`, `𝓕(ℕ → ℕ)`;
+  - `𝒫(A)` one step above A (Cantor), `card(B)^card(A) = max(card(B), card(𝒫(A)))`.
+  - **ℵ₀** (`aleph0`) and **𝔠** (`cont`) are abbreviations of card(ℕ) and card(ℝ) (and card(ℕ), card(ℝ) are shown so): `card(ℚ) = ℵ₀`, `card(𝒫(ℕ)) = 𝔠`. **ℵ₁** (`aleph1`) is the least uncountable cardinal: all that can be proved is ℵ₀ < ℵ₁ ≤ 𝔠, so `ℵ₁ = 𝔠 ?` and `ℵ₁ < 𝔠 ?` are **Independent** — independent of the axioms of set theory (ZFC) themselves, not only of the hypotheses: this is the continuum hypothesis, which cannot be disproved (Gödel, 1940) nor proved (Cohen, 1963). There is no arithmetic of cardinals: `ℵ₀ + 1` is an error.
+  `card(ℝ) = 5` is False, `card(ℝ) > 1000` True; a comparison with ∞ is refused (two infinite sets may have different cardinals). `A is finite`, `A is infinite`, `A is countable` (finite or in bijection with ℕ: `ℝ is countable` is False, by Cantor). For sets not recognized: `card(E) ≤ card(F)` when `E ⊆ F` is proved, `card(A) = card(B)` when a function of the user is proved bijective from A onto B; Unknown otherwise.
+- **Intervals of integers**: `⟦a, b⟧`, `⟦a, b⟦`, `⟧a, b⟧`, `⟧a, b⟦` (`[[a, b]]`… in ASCII) are `[a, b] ∩ ℤ` and so on, for any real bounds or ±∞: `⟦1, π⟧ = {1, 2, 3}`, `card([[1, 10[[) = 9`. `[a, b] ∩ ℤ` is shown this way as well (`ℝ₊ ∩ ℤ` is `⟦0, +∞⟦`), and `[a, b] ∩ ℕ` when a is a number: `[1, n] ∩ ℕ` is `⟦1, n⟧`, `[-2, n] ∩ ℕ` is `⟦0, n⟧` (with a bound a that is not a number, `[a, n] ∩ ℕ` stays as written).
+- **Restriction, extension**: `ƒ(ℝ → ℝ, u)`, `u|_{1, 2}` take the rule of the tuple, `k ↦ a if k = 1, b if k = 2, …`, with the new sets.
+- **about u** gives `Src_u = ⟦1, n⟧`, `Tgt_u = Im_u`, `len(u)`; `about u, all` draws its points when they are numbers, as for a function on a finite set (`about f, all`); in the notebook the graph comes below the lines.
+- **On the left of ∘** as well: `p ∘ q`, two tuples, takes the components of p at the indices given by q (`(10, 20, 30) ∘ (3, 1) = (30, 10)`; `s ∘ s` for a permutation s), an error if an index is outside ⟦1, n⟧; `p ∘ g`, g a function, is x ↦ p(g(x)) on {x ∈ Src_g : g(x) ∈ ⟦1, n⟧}, found by solving g(x) = k for each index k: `(10, 20, 30) ∘ (x ↦ x²)` goes from `{-1, 1, -√2, √2, -√3, √3}` to `{10, 20, 30}`.
+- Not yet: functions of several variables (`ƒ(ℝ² → ℝ, (x, y) ↦ x·y)`).
+
+### Relations
+
+A **binary relation** is given by its left set A, its right set B and its graph G ⊆ A × B (the set of the related pairs): `Let R := Rel(A → B, G)` (`Rel(A -> B, G)`). Two relations with the same graph and other sets are different relations (reflexivity, for one, depends on the set).
+
+- **Construction**: `Rel(A → B, {(1, 2), (2, 3)})`, or a graph given by a condition, `Rel(ℝ → ℝ, {(x, y) ∈ ℝ² | x ≤ y})`; `Rel(E, G)` is `Rel(E → E, G)`, a relation on E; `Rel(f)` the relation of a function (from Src_f to Tgt_f, of graph the graph of f); `Rel(A′ → B′, R)` the relation R on A′ × B′ (induced, or extended: its graph is GR(R) ∩ (A′ × B′)). G ⊆ A × B is required: `(1, 5) ∉ {1, 2, 3} × {1, 2, 3}: the graph of a relation is a part of A × B`.
+- **Related elements**: `x R y` and `R(x, y)` are propositions, (x, y) ∈ G; outside the sets of R they are errors (`4 R 1: 4 ∉ {1, 2, 3}, the left set of R`), a relation saying nothing there. `Assume x R 2` is a hypothesis on x (`x = 1` for the graph {(1, 2)}); `Assume 2 R 3` is refused, the graph deciding it.
+- **Sets**: `GR(R)` (`𝒢ℛ(R)`) its graph, `DL_R`, `DR_R` (`DL(R)`, `DR(R)`) its domains on the left and on the right (the elements related to one at least), `[x]_R` the elements related to x (an error if x is not in the left set): `[3]_R = {-3, 3}` for x² = y², `[2]_R = [2, +∞[` for ≤.
+- **Operations**: `R⁻¹` (`R^-1`) the inverse relation, from B to A; `¬R` (`compl(R)`) the complementary relation, x ¬R y ⇔ ¬(x R y); `S ∘ R` the composition, R first (x (S ∘ R) z ⇔ ∃ y, x R y ∧ y S z, the usual order, so that `Rel(f) ∘ Rel(g) = Rel(f ∘ g)`), the right set of R being the left set of S. `R = S`: the same sets and the same graph.
+- **Properties**: `R is left-total ?`, `right-total`; on a set (the same set on both sides, an error otherwise): `reflexive`, `irreflexive` (`antireflexive`), `symmetric`, `antisymmetric` (weak), `asymmetric`, `transitive`, `antitransitive`, `total`, `R is an equivalence ?`, `an order`, `a strict order`, `a total order`. On finite sets every pair (or triple) is tried, with a counterexample (`1 R 2, not 2 R 1`; a relation written out in full is called ℛ there); a finite graph on an infinite set is not reflexive, total, left- or right-total, and the other properties are checked on the pairs of its graph (`Rel(ℝ, {(1, 4)})` is not reflexive); for a graph given by a condition, the statement is proved for generic elements (`t ≤ u and u ≤ w ⇒ t ≤ w, for every t, u, w ∈ ℝ`). `about R, all` lists its sets, graph, domains and properties.
+- Not yet: the composition of graphs given by conditions, the domains of such graphs, congruences (`x - y ∈ 2ℤ` gives Unknown), the quotient set, representatives, ordered sets, n-ary relations.
+
+### Arithmetic
+
+Integers are computed exactly (bigint), without Giac. `factor(n)` gives the prime factors of an integer or a rational (negative exponents for the denominator; `1` is the empty product; `0` is an error); `why factor(n)` checks that the product gives n back and that each factor is prime. `n is prime ?` is True or False for a number (False with a divisor, `91 = 7·13`; an integer ≥ 2 is required: 1, 0, negative integers and non-integers are not prime), and stays a property for the theorems for a letter. Primality is proved by trial division up to 10⁸, then by the Miller–Rabin test with the bases 2 to 41, a proof below 3.3·10²⁴ (Sorenson and Webster); above, a number that passes it is only a probable prime: `n is prime` is Unknown and `factor` says so. Factors are found by trial division, then Pollard's rho, within a few seconds (an error beyond).
+
+`divisors(n)` is the finite set of the positive divisors of n ≠ 0. `gcd` and `lcm` take two integers or more (`gcd(0, 5) = 5`, `lcm(0, 5) = 0`), justified by the decompositions (`12 = 2²·3, 18 = 2·3²: the common primes at their lowest powers`). `a mod n`, n ≠ 0, is the remainder r of `a = n·q + r`, `0 ≤ r < |n|`. With a letter, these terms stay as they are. `a ∣ b` (ASCII `a | b` or `a divides b`) is the proposition `b ∈ aℤ` for a known integer a, so it is proved the same way, with letters too (`3 ∣ 6k` for `k ∈ ℤ`: `6·k = 3·2·k, 2·k ∈ ℤ`); `why` shows the definition as the first step. In a set in comprehension, `x ∣ m` for a known m ≠ 0 leaves finitely many x, ± the positive divisors of m: `{n ∈ ℤ | n ∣ 42}` is `{-42, …, -1, 1, …, 42}` (16 elements), `{n ∈ ℕ | n ∣ 12}` is `{1, 2, 3, 4, 6, 12}`; it works also when `x ∣ m` is one of the conditions of a conjunction, the others being tested on each divisor (`{n ∈ ℤ | n ∣ 42 ∧ n is prime}` is `{2, 3, 7}`); a disjunction gives the union of the sets of its parts (`{n ∈ ℤ | n ∣ 42 ∨ n = 5}` has 17 elements, `{n ∈ ℤ | n ∣ 6 ∨ n > 100}` is `{-6, …, 6} ∪ ⟧100, +∞⟦`); `{n ∈ ℤ | 3 ∣ n}` is `3ℤ`. A set in comprehension on a finite set is computed by testing its condition on each element: `{x ∈ ⟦1, 30⟧ | x is prime}`, `{d ∈ divisors(60) | d is prime}`, `{x ∈ ⟦1, 20⟧ | 3 ∣ x}`.
+
 ### Sums of sets and periodic sets
 
 `A + B = {a + b | a ∈ A, b ∈ B}` and `A - B = {a - b | a ∈ A, b ∈ B}`, as `2ℤ + 1` already was (a number is the set of one number). It is not the set difference: that is `A ∖ B` (ASCII `A \ B`). `-` does not undo `+` in general (`([0, 1] + [0, 1]) - [0, 1] = [-1, 2]`), but it does for a shift: `(2ℤ + 1) - 1 = 2ℤ`. Since `ℝ - {1}` used to mean `ℝ ∖ {1}`, a finite set on the right of `-` is refused, with a reminder: `ℝ - {1}: write ℝ ∖ {1} (ASCII: \). ℝ - 1 means Minkowski's difference {a - 1 | a ∈ ℝ}: every element minus every element, as [2, 5] - 1 = [1, 4] and [0, 3] - [0, 1] = [-1, 3]`. An interval is shifted and scaled as a set: `[2, 5] - 1 = [1, 4]`, `2·[0, 1] = [0, 2]`.
@@ -332,7 +410,7 @@ A function has a start set, an arrival set and a rule; an element of the start s
 - `ƒ(x ↦ x^2)(3)` works too, without a name.
 - **By pieces**: `x ↦ e₁ if c₁, e₂ if c₂, …, eₙ otherwise`, each condition a proposition on x (`x < 0`, `0 ≤ x < 3`, `x ∈ [0, 1]`, `x ≠ 0`), `otherwise` optional (without it, an x that no piece covers has no image). Each condition is solved; pieces that overlap are accepted only if their values are proved to agree there (the difference of the rules simplifies to 0, or they agree at each point of a finite overlap), otherwise the definition is refused: `the pieces overlap on {1} with different values: at 1, 1 ≠ 2` (a piece with no value at a point of the overlap counts as a different value: `x² if x ≤ 0, 1/x if x ≥ 0` is refused at 0), or `… the engine cannot make sure that their values agree there`. D_f and Im_f are the unions over the pieces. `f(2)` takes the piece whose condition holds (`f(2) = 5, as 0 ≤ 2 < 3   [Definition of f by pieces, line 1]`); `f(t)` for an object takes its piece when the hypotheses decide it, and otherwise a question is decided piece by piece (`Reasoning by cases: the pieces of g`); `solve f(t) = 4` is solved on each piece and the solutions kept where the condition holds.
 - `f = g`, for two functions defined by rules: the same start set, the same arrival set, the same set of definition, and the same value at every element of it (the difference of the rules simplifies to 0, by Giac). False with the set that differs, or with a number where the values differ (`a(2) = 8 ≠ 2 = b(2)`). With pieces, the rules are compared wherever a piece of f meets a piece of g: identical (Giac), proved for an x of that part (`|x| = -x` for x < 0), or checked at each point of a finite part; otherwise a number of that part where the values differ is the counterexample (`f(1) = 1 ≠ 3 = h(1)`).
-- `Let g := ƒ([0, 1] → ℝ, f)` gives g the rule of f with other sets (a restriction, or an extension: `ƒ(ℝ → ℝ, u)` for `u : x ↦ 1/x` has `D = ℝ*`); D_g is computed again. `f|_A` is the restriction to A with the arrival set of f, `f|_A → B` with the arrival set B.
+- `Let g := ƒ([0, 1] → ℝ, f)` gives g the rule of f with other sets (a restriction, or an extension: `ƒ(ℝ → ℝ, u)` for `u : x ↦ 1/x` has `D = ℝ*`); D_g is computed again. `f|_A` is the restriction to A with the arrival set of f, `f|_A → B` with the arrival set B. `ƒ(f within A → B)` takes the rule of f with sets deduced, as for `ƒ(x ↦ … within A → B)`: its set of definition in A for start set, its image (in B) for arrival set; for `f := ƒ(ℝ₊ → ℝ, x ↦ x³)`, `ƒ(f within ℝ → ℝ)` is `ƒ(ℝ → ℝ, x ↦ x^3)`. A function with deduced sets, written alone (`ƒ(x ↦ ln(x))`), is shown with them: `ƒ(ℝ₊* → ℝ, x ↦ ln(x))`.
 - `f(A)`, for a set A, is the **image** of A: `g(A ∩ D_f) ∩ B`, g the rule, computed like a deduced arrival set: `f([-2, 3]) = [0, 9]` for `x ↦ x²`, `u([-1, 2]) = ]-∞, -1] ∪ [1/2, +∞[` for `x ↦ 1/x`. It is a value: `Let I := f([-2, 3])`, `f([0, 1]) ⊆ ℝ₊ ?`.
 - In `solve` and in proofs, replacing `f(t)` by the rule is a step of its own: `v(t) = 7 ⇔ 2·t + 1 = 7   [Definition of v: v(x) = 2·x + 1, line 8]`.
 
@@ -415,7 +493,45 @@ When ∂f vanishes at infinitely many points:
 
 `approx(variations(f))`, `approx(variations(f), n)` (also with `on I`) gives the same table with its numbers as decimals, n significant digits (10 by default, as `approx`): points, values, limits, extrema and the image; rationals stay as they are (`-10`, `1/2`), and the justification stays exact. `approx(variations(f), 4)` for `x ↦ 3x² + 7cos(x) - exp(x)` on `[-10, 10]` gives `Maximum of f: 294.1, at x = -10`. A value of the table is written in its shorter form, Giac's or as it stands: `7·cos(10) - exp(10) + 300` rather than one fraction over `exp(10)`.
 
+**Tables of signs**: `signs f`, `signs f on I`, `signs (x - 1)(x + 2)/(x - 3)` (`signs(…)`, `signs(…, on I)`) give the table of signs, one row per factor, then the row of the whole expression:
+
+```
+signs (x - 1)(x + 2)/(x - 3)
+Signs of (x - 1)·(x + 2)/(x - 3), for x ∈ ℝ
+x                       | -∞       -2       1       3       +∞
+x - 1                   |      −        −   0   +       +
+x + 2                   |      −   0    +       +       +
+x - 3 (denominator)     |      −        −       −   0   +
+(x - 1)·(x + 2)/(x - 3) |      −   0    +   0   −   ‖   +
+Sign: (x - 1)·(x + 2)/(x - 3) > 0 on ]-2, 1[ ∪ ]3, +∞[; (x - 1)·(x + 2)/(x - 3) < 0 on ]-∞, -2[ ∪ ]1, 3[; (x - 1)·(x + 2)/(x - 3) = 0 at x = -2, 1; not defined at x = 3.
+```
+
+The factors are those of the expression as written (products, quotients, integer powers, the constant in a row of its own); an expression that is not a product is factored by Giac first (`x³ - x = x·(x - 1)·(x + 1)`). Each factor's zeros are found by `solve`, else certified by `nsolve` on a bounded interval (`signs x + cos(x) on [-2, 2]`: `x ≈ -0.7390851332`); between two points, each factor is continuous and does not vanish, so one value gives its sign, and the rule of signs gives the sign of the whole. `0` is written where a factor of the numerator vanishes, `‖` where the expression is not defined (a zero of a denominator, a point outside the set of definition), and the zones where it is not defined are hatched in the notebook. An expression has one variable, in ℝ or in I; a function is studied on its start set, or as its restriction or extension with `on I` (`Signs of g = f|_[0, 2], the restriction of f to [0, 2]`). As on paper, brackets after the variable or after an expression multiply: `x(x - 1)^2` is `x·(x - 1)^2`, `exp(x)(x - 2)` is `exp(x)·(x - 2)`. A rule by pieces has no factors: its sign is under its table of variations. Infinitely many zeros (`sin(x)` on ℝ) need a bounded interval.
+
 `asymptotes f` (`asymptotes f on I`) gives the asymptotes of f and its parabolic branches, each with its justification, from limits: **vertical** `x = a` where a limit of the table is infinite (`x ∈ πℤ + π/2` for tan); at ±∞, **horizontal** `y = L` for a finite limit L, otherwise a = lim f(x)/x and b = lim (f(x) - a·x) give an **oblique** asymptote `y = a·x + b` (a ≠ 0 and b finite) or a **parabolic branch**: of direction (Oy) when f(x)/x → ±∞ (`x²`, `exp`), (Ox) when f(x)/x → 0 (`√x`, `ln`), y = a·x when f(x) - a·x → ±∞ (`x + √x`). The **position** of the curve is given when it is known: `the curve above it`, from the side the limit comes from, or from the sign of lim x^k·(f(x) - a·x - b), k = 1, 2, 3. They are listed in `about f, all` too, and drawn on the graph, dashed, with their equation.
+
+**Convexity**, from the sign of ∂²f (a table of signs, not shown): f is convex where ∂²f ≥ 0 (∂f increasing), concave where ∂²f ≤ 0, and has an **inflection point** where ∂²f changes sign, f being differentiable there. `about f, all` gives it after the sign of f, the ends of an interval included where f is defined (`√x` is concave on `ℝ₊`), and intervals cut only by a zero of ∂²f with no change of sign merged (`x⁴` is convex on ℝ, with no inflection point):
+
+```
+Convexity: convex on ]-∞, -√2/2], concave on [-√2/2, √2/2], convex on [√2/2, +∞[   [∂²k(x) = (4·x^2 - 2)/exp(x^2)]
+Inflection points: (-√2/2, 1/exp(1/2)), (√2/2, 1/exp(1/2)).
+```
+
+An affine f is `both convex and concave`; for a periodic f, the convexity is given on one period and the inflection points in families (`(x, 0) for x ∈ 2πℤ + π` for sin). The inflection points are drawn on every graph, as diamonds `◇`. `f is convex ?`, `f is concave on I ?` are decided on an interval (on Src_f without `on`): True when ∂²f ≥ 0 (≤ 0) on all of it, False with an interval where f is strictly concave (convex); convexity on a set that is not an interval (`1/x` on ℝ*) is refused, as the question has no meaning there. Not handled yet: a rule by pieces (`Convexity: not computed`), an inflection point where f is not differentiable (a vertical tangent, as for the cube root at 0), and a point inside the interval where ∂²f is not defined (Unknown).
+
+**Composition**: `f ∘ g` (`compose(f, g)` in ASCII) is the function x ↦ f(g(x)), computed as if its rule had been written: `Let h := f ∘ g` gives `h := ƒ(]-∞, -1[ ∪ ]1, +∞[ → ℝ, x ↦ ln(x^2 - 1))` for f = ln and g = x ↦ x² - 1, with its justification under `where:`.
+
+- Its **start set** is {x ∈ Src_g : g(x) ∈ Src_f}, where f(g(x)) has a value: the whole of Src_g when Tgt_g ⊆ Src_f, otherwise computed by solve (and said so). It may be ∅: `f ∘ g` is then the empty function, `ƒ(∅ → ∅, …)`.
+- Its **arrival set** is its image, when it is computed (as for `ƒ(x ↦ …)`); otherwise Tgt_f, said `image not computed`.
+- ∘ binds tighter than a call: `f ∘ g(3)` is `(f ∘ g)(3)`; `f ∘ g ∘ h` is `(f ∘ g) ∘ h`; `f ∘ g|_I` is `f ∘ (g|_I)`. Its operands are functions: named, `ƒ(…)`, restrictions, `tangent(f, a)`, f itself (`f ∘ f`); a number or a set is refused.
+- A rule by pieces composes piece by piece (g by pieces: f at each piece; f by pieces: its conditions on g(x)); f and g both by pieces is not handled yet.
+- Functions declared without a rule (`F ∈ 𝓕(ℝ → ℝ)`): `F ∘ G` stays a term.
+- Then `h(2)`, `variations f ∘ g`, `graph f ∘ g, g`, `tangent(f ∘ g, 2)`, `about h, all`, and `h = f ∘ g ?` (equality of functions) work as for any function.
+- When {x ∈ Src_g : g(x) ∈ Src_f} cannot be computed, the message asks for a restriction of g: `f ∘ g|_I`.
+
+**Several graphs**: `graph f, g, …` (`graph(f, g, …)`, `on I` at the end for all of them, 6 curves at most) draws the curves in one frame, each in its colour, with a legend, in a window holding them all; a term such as `tangent(f, 1)` can be one of them (`graph f, tangent(f, 1)`), named in the legend (`g = tangent(f, 1)`). The **intersection points** of each pair are computed on the window, where both are defined, by `solve` or, failing that, certified by `nsolve`, then written in the console and drawn as black points with their coordinates: `Intersection points of f and g: (-1, 1), (2, 4).`; `f and g do not meet on [-2, 2].` or `coincide` otherwise. Not handled yet: a rule by pieces, and an equation `nsolve` cannot certify (near a point where a rule is not defined, as ln at 0): `not computed`, with the reason. Hovering gives the value of each curve. An affine function is not drawn a second time as its own asymptote.
+
+**Tangents**: `tangent(f, a)` is the affine function of the tangent to the curve of f at a, x ↦ ∂f(a)·(x - a) + f(a), when f is differentiable at a: `Let T := tangent(f, 1)` gives `T := ƒ(ℝ → ℝ, x ↦ 2·x - 1)`, and alone on its line it gives its equation, `Tangent to f at 1: y = 2·x - 1`, with its justification. Otherwise the limits of the difference quotient (f(x) - f(a))/(x - a) on each side say what there is, as a message: a **half-tangent** at an end of D_f (`h` on [0, 1] at 0; it is still an affine function), a **vertical tangent** `x = a` (an infinite limit of one sign), a **vertical half-tangent** (`√x` at 0), a **cusp** (infinite limits of opposite signs, `√|x|` at 0), or **two half-tangents**, an angular point (`|x|` at 0: `y = -x on the left, y = x on the right`). At a junction of pieces with the same limit on each side, f is differentiable and the tangent is given. With no affine function, `tangent(f, a)` inside an expression is an error with that message.
 
 `graph f` (`graph f on I`, `graph(f, on I)`, with the same meaning of `on`) draws the graph of f in the notebook; the console only names it. It is an illustration, not a proof: the curve is sampled with floating-point numbers. What is exact comes from the table of variations: the curve is cut where f is not defined or jumps (a full point at the value, a hollow one at the limit), an infinite limit gives a dashed vertical asymptote, the local extrema are marked with their exact coordinates (`(-1, 3)`). The window is the set studied, or the points of the table with a margin, or two periods for a periodic f, the x-axis then graduated in π/2; in y, poles are left out of the scale. The tables of `variations f` and `about f, all` have their graph too, folded under them (`▸ Graph`). The graph can be explored: the wheel zooms around the pointer (horizontally only with Shift or over the x-axis, vertically only with Ctrl, Alt or over the y-axis), dragging moves the window, a double-click comes back to the first view, and hovering shows the point of the curve with its coordinates (`x = 3.7262, t(x) = 0.6617`). The `⛶` button at the top right of the frame shows it over the whole page, from the window it had; `×` or `Esc` comes back. The curve is sampled again for each window, in the page, and the exact points (cuts, asymptotes, extrema, repeated for a periodic f) follow it.
 
@@ -429,7 +545,7 @@ Numbers are exact rationals. A decimal is read as such, never as a floating-poin
 
 A complex result is given in its algebraic form a + bⅈ, the coefficient of ⅈ before it and a radical or a constant after it, as on paper: `1/(1 + ⅈ)` gives `1/2 - ⅈ/2`, the roots of `x^2 + x + 1` are `-1/2 ± ⅈ√3/2`, `(1 + ⅈ)^2` gives `2ⅈ`. These forms can be typed back: `ⅈ√3`, `2ⅈπ`, `ⅈ(1 + √2)`. A power of ⅇ is written `ⅇ^2`, not `exp(2)`.
 
-A product is written as on paper: `x(x + 1)` is `x·(x + 1)` when `x` is a number (declared in a set of numbers, or defined by a value); `f(x + 1)` stays the image of `x + 1` when `f` is a function.
+A product is written as on paper: `x(x + 1)` is `x·(x + 1)` when `x` is a number (declared in a set of numbers, or defined by a value); `(x - 1)(x + 2)` and `exp(x)(x - 2)` are products too, when no function or set appears before the brackets; `f(x + 1)` stays the image of `x + 1` when `f` is a function.
 
 Two different needs, two different tools:
 

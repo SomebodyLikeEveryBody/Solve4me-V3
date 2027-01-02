@@ -297,7 +297,7 @@ export abstract class SetsEngine extends EngineCore {
   }
 
   /**
-   * x ∈ a·S + b for a number x: (x − b)/a, computed exactly, is in S.
+   * x ∈ a·S + b: (x − b)/a, computed exactly, is in S (with letters, only when that is proved: 2n ∈ 2ℤ for n ∈ ℤ).
    * 7 ∈ 2ℤ + 1: (7 - 1)/2 = 3 ∈ ℤ; 2ⅈ ∈ ⅈℝ₊: 2ⅈ/ⅈ = 2 ∈ ℝ₊.
    */
   protected async decideScaledMembership(p: Term): Promise<Answer | null> {
@@ -305,7 +305,9 @@ export abstract class SetsEngine extends EngineCore {
     const q = negated ? (p as Extract<Term, { t: 'op' }>).args[0] : p;
     if (q.t !== 'op' || q.op !== 'in' || q.args[1].t !== 'op') return null;
     const [x, set] = q.args;
-    if (symbolsOf(x).size) return null;
+    // With letters, only x ∈ a·S + b, and only when (x − b)/a is proved in S: 2n ∈ 2ℤ for n ∈ ℤ.
+    const symbolic = symbolsOf(x).size > 0;
+    if (symbolic && set.op !== 'affset') return null;
     const hasLattice = (t: Term): boolean => t.t === 'op' && (t.op === 'affset' || t.op === 'periodic' || t.args.some(hasLattice));
     // 0 ∈ ℝ ∖ (πℤ + π/2): through ∖, ∩ and ∪, each part decided.
     if (['setminus', 'inter', 'union'].includes(set.op) && hasLattice(set)) {
@@ -359,7 +361,7 @@ export abstract class SetsEngine extends EngineCore {
       return null;
     }
     const inner = await this.decideExpanded(op('in', value, S));
-    if (inner.value !== 'True' && inner.value !== 'False') return null;
+    if (inner.value !== 'True' && (symbolic || inner.value !== 'False')) return null;
     const yes = inner.value === 'True';
     // x written as a·s + b: 6 = 2·3, 3 ∈ ℤ; 7 = 2·(7/2), 7/2 ∉ ℤ.
     const plain = (u: Term) => (u.t === 'num' && (u.p < 0n || u.q !== 1n)) || (u.t === 'op' && ['add', 'sub', 'neg', 'div'].includes(u.op)) ? `(${show(u)})` : show(u);
@@ -429,8 +431,17 @@ export abstract class SetsEngine extends EngineCore {
     if (q.t !== 'op' || q.op !== 'in' || q.args[1].t !== 'op' || q.args[1].op !== 'builder') return null;
     const [t, set] = q.args;
     const [x, A, P] = (set as Extract<Term, { t: 'op' }>).args;
-    const name = (x as { name: string }).name;
-    const at = (u: Term): Term => (u.t === 'var' && u.name === name ? t : u.t === 'op' ? { ...u, args: u.args.map(at) } : u);
+    // {(x, y) ∈ A × B | P}: each name of the pattern takes its component of t.
+    const values = new Map<string, Term>();
+    if (x.t === 'var') values.set(x.name, t);
+    else if (x.t === 'op' && x.op === 'tuple') {
+      if (!(t.t === 'op' && t.op === 'tuple' && t.args.length === x.args.length)) {
+        const answer: Answer = { value: 'False', proof: { prop: op('not', q), kind: 'decider', label: `The elements of ${show(set)} are ${x.args.length}-tuples`, children: [] } };
+        return negated ? { ...answer, value: 'True' } : answer;
+      }
+      x.args.forEach((v, i) => values.set((v as { name: string }).name, t.args[i]));
+    }
+    const at = (u: Term): Term => (u.t === 'var' && values.has(u.name) ? values.get(u.name)! : u.t === 'op' ? { ...u, args: u.args.map(at) } : u);
     let condition = await this.resolveRounding(fold(at(P)));
     // Numbers in the condition computed exactly: (√2)^2 ∈ ℕ is 2 ∈ ℕ.
     if (condition.t === 'op' && symbolsOf(condition).size === 0) {

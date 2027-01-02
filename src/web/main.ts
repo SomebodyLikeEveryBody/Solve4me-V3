@@ -18,14 +18,14 @@ import './style.css';
 import { EXAMPLE_NOTEBOOK } from './example';
 import { Kernel, KernelTimeout, type KernelStatus } from './kernel';
 import type { StatementResult } from './protocol';
-import type { Cell as TableCell, Column, Span, VariationTable } from '../core/variations-table';
+import type { SignTable, Cell as TableCell, Column, Span, VariationTable } from '../core/variations-table';
 import { evalAt, periodicCopies, sampleCurves, type GraphData } from '../core/plot';
 
 const STORAGE_KEY = 's4m.notebook';
 const TIMEOUT_MS = Number(new URLSearchParams(location.search).get('timeout')) || 15000;
 /** Tooltips of the symbols that are not obvious. */
 const SYMBOL_NAMES: Record<string, string> = { 'ⅇ': "Euler's number", 'ⅈ': 'imaginary unit', '𝒫': 'power set', '𝓕_A': 'set of maps', 'ƒ': 'function defined by a rule: ƒ(x ↦ …)', '↦': 'maps to', '∂': 'derivative: ∂f, ∂(x^2), ∂_x(x·y)', '⁺': 'from the right: lim(g, x → 0⁺)', '⁻': 'from the left: lim(g, x → 0⁻)' };
-const SYMBOLS = ['∈', '∉', '⊆', '⊊', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', 'π', 'ⅇ', 'ⅈ', '∞', '𝒫', '𝓕_A', 'ƒ', '↦', '∂', '⁺', '⁻'];
+const SYMBOLS = ['∈', '∉', '⊆', '⊊', '∀', '∧', '∨', '¬', '⇒', '≤', '≥', '≠', '→', 'ℕ', 'ℤ', 'ℚ', 'ℝ', 'ℂ', 'π', 'ⅇ', 'ⅈ', '∞', '𝒫', '𝓕_A', 'ƒ', '↦', '∂', '⁺', '⁻', '×', '⟦', '⟧', '∘', 'ℵ₀', 'ℵ₁', '𝔠'];
 
 interface Cell {
   el: HTMLElement;
@@ -322,6 +322,8 @@ async function runCell(cell: Cell): Promise<void> {
       appendBlock(cell, r.n, `${r.line}\n${r.error}`, 'error', copy);
     } else if (r.graph) {
       appendBlock(cell, r.n, '', 'plain variations', copy, graphBlock(r.output, r.graph));
+    } else if (r.signTable) {
+      appendBlock(cell, r.n, '', 'plain variations', copy, signsView(r.signTable));
     } else if (r.table) {
       appendBlock(cell, r.n, '', 'plain variations', copy, variationsView(r.table));
     } else {
@@ -455,15 +457,75 @@ function variationsView(t: VariationTable): HTMLElement {
   return box;
 }
 
+// ------------------------------------------------------------------ tables of signs
+
+/** The table of signs as an HTML table: a row per factor, then the expression; 0 and ‖ at the points. */
+function signsView(t: SignTable): HTMLElement {
+  const box = document.createElement('div');
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  box.append(el('div', 'vt-heading', t.heading));
+  const table = el('table', 'vt st');
+  const head = el('tr', 'vt-x');
+  head.append(el('th', '', t.x));
+  t.points.forEach((p, i) => {
+    head.append(el('td', 'vt-point', p));
+    if (i < t.zones.length) head.append(el('td', `vt-span${t.zones[i] !== 'defined' ? ' zone' : ''}`));
+  });
+  table.append(head);
+  t.rows.forEach((r, k) => {
+    const tr = el('tr', k === t.rows.length - 1 ? 'st-whole' : 'st-factor');
+    tr.append(el('th', '', r.label));
+    t.points.forEach((_, i) => {
+      const td = el('td', 'vt-point');
+      td.append(r.at[i] === '‖' ? el('span', 'vt-bar excluded') : r.at[i]);
+      tr.append(td);
+      if (i >= t.zones.length) return;
+      const zone = t.zones[i] !== 'defined';
+      const span = el('td', `vt-span${zone ? ' zone' : ''}`);
+      if (zone && k === t.rows.length - 1) span.append(el('span', 'vt-zone', t.zones[i] === 'undefined' ? 'not defined' : 'not in the set'));
+      else if (!zone) span.textContent = r.on[i];
+      tr.append(span);
+    });
+    table.append(tr);
+  });
+  const scroll = el('div', 'vt-scroll');
+  scroll.append(table);
+  box.append(scroll);
+  if (t.sentence) box.append(el('div', 'vt-extrema', t.sentence));
+  const details = el('details', 'vt-why');
+  details.append(el('summary', '', 'Justification'), el('pre', '', t.justification));
+  box.append(details);
+  return box;
+}
+
 // ------------------------------------------------------------------ graphs
 
 function graphBlock(text: string, g: GraphData): HTMLElement {
   const box = document.createElement('div');
-  const head = document.createElement('div');
-  head.className = 'vt-heading';
-  head.textContent = g.heading;
-  box.append(head, graphWithHint(g));
-  void text;
+  const lines = text.split('\n');
+  const pre = (t: string) => {
+    const e = document.createElement('pre');
+    e.className = 'graph-text';
+    e.textContent = t;
+    return e;
+  };
+  if (lines[0].startsWith(g.heading)) {
+    // graph f, g: the heading, the graph, then what the console says below it (intersection points, justifications).
+    const head = document.createElement('div');
+    head.className = 'vt-heading';
+    head.textContent = g.heading;
+    box.append(head, graphWithHint(g));
+    const rest = lines.slice(1).join('\n').trim();
+    if (rest) box.append(pre(rest));
+  } else {
+    // about f, all: its lines, then the graph in place of "Graph: … drawn in the notebook".
+    box.append(pre(lines.filter((l) => !/^Graph: .*drawn in the notebook$/.test(l)).join('\n')), graphWithHint(g));
+  }
   return box;
 }
 
@@ -473,7 +535,7 @@ function graphWithHint(g: GraphData): HTMLElement {
   box.className = 'graph-box';
   const hint = document.createElement('div');
   hint.className = 'graph-hint';
-  hint.textContent = 'Wheel: zoom (Shift or on the x-axis: horizontal only; Ctrl or on the y-axis: vertical only) · drag: move · double-click: first view';
+  hint.textContent = 'Wheel: zoom (Shift or on the x-axis: horizontal only; Ctrl or on the y-axis: vertical only) · drag: move · double-click: first view · ◇ inflection point';
   const svg = graphView(g);
   const button = document.createElement('button');
   button.className = 'graph-full';
@@ -502,7 +564,7 @@ function openFullScreen(g: GraphData, from?: GraphWindow): void {
   svg.classList.add('graph-large');
   const hint = document.createElement('div');
   hint.className = 'graph-hint';
-  hint.textContent = 'Wheel: zoom (Shift or on the x-axis: horizontal only; Ctrl or on the y-axis: vertical only) · drag: move · double-click: first view · Esc: close';
+  hint.textContent = 'Wheel: zoom (Shift or on the x-axis: horizontal only; Ctrl or on the y-axis: vertical only) · drag: move · double-click: first view · ◇ inflection point · Esc: close';
   overlay.append(head, close, svg, hint);
   const shut = () => {
     overlay.remove();
@@ -597,6 +659,7 @@ function graphView(g: GraphData, size: { W: number; H: number; from?: GraphWindo
   const clip = make(defs, 'clipPath', { id });
   const clipRect = make(clip, 'rect', { x: L, y: Tm, width: W - L - R, height: H - Tm - B });
   const layer = make(svg, 'g', {});
+  const curves = [g, ...(g.others ?? [])];
   const hover = make(svg, 'g', { class: 'graph-hover' });
   const yTicks = () => {
     const yStep = tickStep(view.ymax - view.ymin);
@@ -623,38 +686,66 @@ function graphView(g: GraphData, size: { W: number; H: number; from?: GraphWindo
     if (view.ymin <= 0 && view.ymax >= 0) make(layer, 'line', { x1: L, y1: sy(0), x2: W - R, y2: sy(0), class: 'graph-axis' });
     if (view.xmin <= 0 && view.xmax >= 0) make(layer, 'line', { x1: sx(0), y1: Tm, x2: sx(0), y2: H - B, class: 'graph-axis' });
     const inside = (x: number) => x >= view.xmin - 1e-9 && x <= view.xmax + 1e-9;
-    for (const a of periodicCopies(g.asymptotes, g.period, view.xmin, view.xmax)) {
-      if (inside(a)) make(layer, 'line', { x1: sx(a), y1: Tm, x2: sx(a), y2: H - B, class: 'graph-asymptote' });
-    }
-    // Their equations: along the verticals (near the top), at the end of the others.
-    for (const v of g.verticalLabels ?? []) {
-      if (inside(v.x) && v.label) make(layer, 'text', { x: sx(v.x) + 4, y: Tm + 12, class: 'graph-asymptote-label' }, v.label);
-    }
-    for (const l of g.lines ?? []) {
-      const x1 = l.side > 0 ? Math.max(l.from, view.xmin) : view.xmin;
-      const x2 = l.side > 0 ? view.xmax : Math.min(l.from, view.xmax);
-      if (x2 <= x1) continue;
-      const y = (x: number) => l.a * x + l.b;
-      make(layer, 'line', { x1: sx(x1), y1: sy(y(x1)), x2: sx(x2), y2: sy(y(x2)), class: 'graph-asymptote', 'clip-path': `url(#${id})` });
-      // The label at the end towards ±∞, inside the frame.
-      const xl = l.side > 0 ? x2 - (x2 - x1) * 0.02 : x1 + (x2 - x1) * 0.02;
-      const yl = Math.min(view.ymax - (view.ymax - view.ymin) * 0.04, Math.max(view.ymin + (view.ymax - view.ymin) * 0.06, y(xl)));
-      // On the side away from the curve (below the line when the curve is above it).
-      make(layer, 'text', { x: sx(xl), y: sy(yl) + (l.below ? 13 : -6), class: 'graph-asymptote-label', 'text-anchor': l.side > 0 ? 'end' : 'start' }, l.label);
-    }
-    // Far values brought near the frame: the clipping does the rest, without huge coordinates.
-    const far = (view.ymax - view.ymin) * 20;
-    const yClamp = (y: number) => Math.max(view.ymin - far, Math.min(view.ymax + far, y));
-    for (const curve of sampleCurves(g.rule, g.x, view.xmin, view.xmax, periodicCopies(g.breaks, g.period, view.xmin, view.xmax))) {
-      if (curve.length < 2) continue;
-      make(layer, 'polyline', { points: curve.map(([x, y]) => `${sx(x).toFixed(2)},${sy(yClamp(y)).toFixed(2)}`).join(' '), class: 'graph-curve', 'clip-path': `url(#${id})` });
-    }
-    for (const p of g.points) {
-      for (const x of periodicCopies([p.x], g.period, view.xmin, view.xmax)) {
-        if (!inside(x) || p.y < view.ymin || p.y > view.ymax) continue;
-        make(layer, 'circle', { cx: sx(x), cy: sy(p.y), r: 3.2, class: p.filled ? 'graph-point' : 'graph-point hollow' });
-        if (p.label && Math.abs(x - p.x) < 1e-9) make(layer, 'text', { x: sx(x) + 6, y: sy(p.y) - 7, class: 'graph-label' }, p.label);
+    const label = (x: number, y: number, text: string) => {
+      // The label goes outwards, away from the middle of the window, but not out of it near an edge.
+      const u = (x - view.xmin) / (view.xmax - view.xmin);
+      const right = u > 0.7 || (u < 0.5 - 1e-9 && u >= 0.3);
+      make(layer, 'text', { x: sx(x) + (right ? -6 : 6), y: sy(y) - 7, class: 'graph-label', 'text-anchor': right ? 'end' : 'start' }, text);
+    };
+    const drawCurve = (c: GraphData, k: number) => {
+      for (const a of periodicCopies(c.asymptotes, c.period, view.xmin, view.xmax)) {
+        if (inside(a)) make(layer, 'line', { x1: sx(a), y1: Tm, x2: sx(a), y2: H - B, class: 'graph-asymptote' });
       }
+      // Their equations: along the verticals (near the top), at the end of the others.
+      for (const v of c.verticalLabels ?? []) {
+        if (inside(v.x) && v.label) make(layer, 'text', { x: sx(v.x) + 4, y: Tm + 12, class: 'graph-asymptote-label' }, v.label);
+      }
+      for (const l of c.lines ?? []) {
+        const x1 = l.side > 0 ? Math.max(l.from, view.xmin) : view.xmin;
+        const x2 = l.side > 0 ? view.xmax : Math.min(l.from, view.xmax);
+        if (x2 <= x1) continue;
+        const y = (x: number) => l.a * x + l.b;
+        make(layer, 'line', { x1: sx(x1), y1: sy(y(x1)), x2: sx(x2), y2: sy(y(x2)), class: 'graph-asymptote', 'clip-path': `url(#${id})` });
+        // The label at the end towards ±∞, inside the frame.
+        const xl = l.side > 0 ? x2 - (x2 - x1) * 0.02 : x1 + (x2 - x1) * 0.02;
+        const yl = Math.min(view.ymax - (view.ymax - view.ymin) * 0.04, Math.max(view.ymin + (view.ymax - view.ymin) * 0.06, y(xl)));
+        // On the side away from the curve (below the line when the curve is above it).
+        make(layer, 'text', { x: sx(xl), y: sy(yl) + (l.below ? 13 : -6), class: 'graph-asymptote-label', 'text-anchor': l.side > 0 ? 'end' : 'start' }, l.label);
+      }
+      // Far values brought near the frame: the clipping does the rest, without huge coordinates.
+      const far = (view.ymax - view.ymin) * 20;
+      const yClamp = (y: number) => Math.max(view.ymin - far, Math.min(view.ymax + far, y));
+      for (const curve of c.discrete ? [] : sampleCurves(c.rule, c.x, view.xmin, view.xmax, periodicCopies(c.breaks, c.period, view.xmin, view.xmax))) {
+        if (curve.length < 2) continue;
+        make(layer, 'polyline', { points: curve.map(([x, y]) => `${sx(x).toFixed(2)},${sy(yClamp(y)).toFixed(2)}`).join(' '), class: `graph-curve c${k}`, 'clip-path': `url(#${id})` });
+      }
+      for (const p of c.points) {
+        for (const x of periodicCopies([p.x], c.period, view.xmin, view.xmax)) {
+          if (!inside(x) || p.y < view.ymin || p.y > view.ymax) continue;
+          if (p.inflection) {
+            // An inflection point: a small diamond.
+            const [cx, cy] = [sx(x), sy(p.y)];
+            make(layer, 'polygon', { points: `${cx},${cy - 4.5} ${cx + 4.5},${cy} ${cx},${cy + 4.5} ${cx - 4.5},${cy}`, class: `graph-point inflection c${k}` });
+          } else make(layer, 'circle', { cx: sx(x), cy: sy(p.y), r: 3.2, class: `graph-point${p.filled ? '' : ' hollow'} c${k}` });
+          if (p.label && Math.abs(x - p.x) < 1e-9) label(x, p.y, p.label);
+        }
+      }
+    };
+    curves.forEach((c, k) => drawCurve(c, k));
+    // Intersection points, and the legend.
+    for (const p of g.intersections ?? []) {
+      if (!inside(p.x) || p.y < view.ymin || p.y > view.ymax) continue;
+      make(layer, 'circle', { cx: sx(p.x), cy: sy(p.y), r: 3.6, class: 'graph-point meet' });
+      if (p.label) label(p.x, p.y, p.label);
+    }
+    if (curves.length > 1) {
+      const wide = Math.max(...curves.map((c) => (c.legend ?? c.name).length));
+      make(layer, 'rect', { x: L + 4, y: Tm + 3, width: 36 + 6.6 * wide, height: 15 * curves.length + 4, rx: 3, class: 'graph-legend-box' });
+      curves.forEach((c, k) => {
+        const y = Tm + 14 + 15 * k;
+        make(layer, 'line', { x1: L + 10, y1: y - 4, x2: L + 28, y2: y - 4, class: `graph-curve c${k}` });
+        make(layer, 'text', { x: L + 33, y, class: 'graph-legend' }, c.legend ?? c.name);
+      });
     }
   };
   draw();
@@ -668,14 +759,17 @@ function graphView(g: GraphData, size: { W: number; H: number; from?: GraphWindo
     hover.replaceChildren();
     if (px < L || px > W - R) return;
     const x = ix(px);
-    const y = evalAt(g.rule, g.x, x);
-    if (!Number.isFinite(y) || y < view.ymin || y > view.ymax) return;
+    const seen = curves.filter((c) => !c.discrete).map((c) => ({ c, k: curves.indexOf(c), y: evalAt(c.rule, c.x, x) })).filter((u) => Number.isFinite(u.y) && u.y >= view.ymin && u.y <= view.ymax);
+    if (!seen.length) return;
     make(hover, 'line', { x1: sx(x), y1: Tm, x2: sx(x), y2: H - B, class: 'graph-cursor' });
-    make(hover, 'circle', { cx: sx(x), cy: sy(y), r: 3.5, class: 'graph-point' });
-    const text = `${g.x} = ${fmt(x)}, ${g.name}(${g.x}) = ${fmt(y)}`;
-    // On the side where it fits in the frame.
-    const right = sx(x) + 8 + 6.4 * text.length < W - R;
-    make(hover, 'text', { x: sx(x) + (right ? 8 : -8), y: Math.max(Tm + 12, sy(y) - 8), class: 'graph-label', 'text-anchor': right ? 'start' : 'end' }, text);
+    // One line of text per curve, from the top of the highest point, on the side where it fits in the frame.
+    const texts = seen.map((u, i) => (i === 0 ? `${u.c.x} = ${fmt(x)}, ` : '') + `${u.c.name}(${u.c.x}) = ${fmt(u.y)}`);
+    const right = sx(x) + 8 + 6.4 * Math.max(...texts.map((t) => t.length)) < W - R;
+    const top = Math.max(Tm + 12, Math.min(...seen.map((u) => sy(u.y))) - 8 - 14 * (seen.length - 1));
+    seen.forEach((u, i) => {
+      make(hover, 'circle', { cx: sx(x), cy: sy(u.y), r: 3.5, class: `graph-point c${u.k}` });
+      make(hover, 'text', { x: sx(x) + (right ? 8 : -8), y: top + 14 * i, class: `graph-label${curves.length > 1 ? ` c${u.k}` : ''}`, 'text-anchor': right ? 'start' : 'end' }, texts[i]);
+    });
   };
   let drag: { px: number; py: number; view: typeof view } | null = null;
   svg.addEventListener('mousemove', (e) => {

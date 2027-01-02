@@ -102,3 +102,46 @@ export function tableText(t: VariationTable): string {
   });
   return lines.map((cells, k) => `${pad(head[k], headWidth)}| ${cells.join(' ')}`.trimEnd()).join('\n');
 }
+
+/**
+ * A table of signs: the row of x, a row per factor, then the row of the whole
+ * expression. In a row, each point gets 0 (the factor vanishes), ‖ (not
+ * defined) or nothing, and each interval a sign.
+ */
+export interface SignRow {
+  label: string;
+  /** At each point: '0', '‖' or ''. */
+  at: string[];
+  /** On each interval: '+', '−', or '' (outside the set, or where nothing is defined). */
+  on: string[];
+}
+
+export interface SignTable {
+  heading: string;
+  x: string;
+  points: string[];
+  /** Each interval: defined, or a zone where the expression is not defined, or outside the set. */
+  zones: ('defined' | 'undefined' | 'outside')[];
+  rows: SignRow[];
+  /** The sign as a sentence, and the justification. */
+  sentence: string;
+  justification: string;
+}
+
+/** The table of signs as text, its columns aligned. */
+export function signTableText(t: SignTable): string {
+  const head = [t.x, ...t.rows.map((r) => r.label)];
+  const headWidth = Math.max(...head.map(width)) + 1;
+  const lines: string[][] = head.map(() => []);
+  t.points.forEach((p, i) => {
+    const cells = [p, ...t.rows.map((r) => r.at[i])];
+    const w = Math.max(...cells.map(width), 1);
+    cells.forEach((s, k) => lines[k].push(center(s, w)));
+    if (i >= t.zones.length) return;
+    const zone = t.zones[i] === 'undefined' ? 'not defined' : t.zones[i] === 'outside' ? 'not in the set' : '';
+    const sw = Math.max(5, width(zone) + 2);
+    lines[0].push(' '.repeat(sw));
+    t.rows.forEach((r, k) => lines[k + 1].push(center(zone ? (k === t.rows.length - 1 ? zone : '') : r.on[i], sw)));
+  });
+  return lines.map((cells, k) => `${pad(head[k], headWidth)}| ${cells.join(' ')}`.trimEnd()).join('\n');
+}

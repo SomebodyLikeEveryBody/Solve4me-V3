@@ -251,6 +251,9 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2
 .vt-span.zone { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--line) 6px 7px); }
 .vt-zone { color: var(--muted); font-size: 0.9em; white-space: nowrap; }
 .vt-extrema { margin-top: 0.15rem; }
+.st td { height: 1.8em; }
+.st tr.st-whole td, .st tr.st-whole th { border-top: 2px solid var(--line); }
+.st .vt-bar.excluded { height: 1.6em; vertical-align: middle; }
 .vt-why { margin-top: 0.4rem; }
 .vt-why summary { cursor: pointer; color: var(--muted); }
 .vt-why pre { margin: 0.3rem 0 0; font: inherit; white-space: pre-wrap; }
@@ -265,9 +268,18 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2
 .graph-axis { stroke: var(--muted); stroke-width: 1; }
 .graph-tick { fill: var(--muted); font-size: 10px; }
 .graph-curve { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
+/* The colours of graph(f, g, …): the first curve keeps the accent. */
+.graph-curve.c1 { stroke: #c0392b; } .graph-curve.c2 { stroke: #27864a; } .graph-curve.c3 { stroke: #8e44ad; } .graph-curve.c4 { stroke: #d4860b; } .graph-curve.c5 { stroke: #16a2b8; }
+.graph-point.c1 { fill: #c0392b; stroke: #c0392b; } .graph-point.c2 { fill: #27864a; stroke: #27864a; } .graph-point.c3 { fill: #8e44ad; stroke: #8e44ad; } .graph-point.c4 { fill: #d4860b; stroke: #d4860b; } .graph-point.c5 { fill: #16a2b8; stroke: #16a2b8; }
+.graph-point.hollow, .graph-point.inflection { fill: var(--result-bg); }
+.graph-label.c1 { fill: #c0392b; } .graph-label.c2 { fill: #27864a; } .graph-label.c3 { fill: #8e44ad; } .graph-label.c4 { fill: #d4860b; } .graph-label.c5 { fill: #16a2b8; }
+.graph-point.meet { fill: var(--ink); stroke: var(--result-bg); stroke-width: 1.2; }
+.graph-legend { font-size: 11px; fill: var(--ink); }
+.graph-legend-box { fill: var(--result-bg); fill-opacity: 0.85; stroke: var(--line); }
 .graph-asymptote { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; }
 .graph-point { fill: var(--accent); stroke: var(--accent); stroke-width: 1.4; }
 .graph-point.hollow { fill: var(--result-bg); }
+.graph-point.inflection { fill: var(--result-bg); stroke-width: 1.6; }
 .graph-label { fill: var(--ink); font-size: 10.5px; }
 .graph-asymptote-label { fill: var(--muted); font-size: 10px; font-style: italic; }
 .graph-hint { color: var(--muted); font-size: 0.85em; }
@@ -281,3 +293,6 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2
 .graph-close { position: absolute; top: 10px; right: 16px; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
 .graph-close:hover, .graph-close:focus-visible { border-color: var(--accent); }
 .graph.graph-large { max-width: none; width: 100%; flex: 1; min-height: 0; }
+
+/* The text that goes with a graph (about f, all; the intersection points of graph f, g). */
+.graph-text { margin: 0.3rem 0; white-space: pre-wrap; font: inherit; }

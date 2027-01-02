@@ -1,5 +1,5 @@
 /** Messages between the notebook page and the kernel (the engine running in a worker). */
-import type { VariationTable } from '../core/variations-table';
+import type { SignTable, VariationTable } from '../core/variations-table';
 import type { GraphData } from '../core/plot';
 
 export interface StatementResult {
@@ -10,6 +10,8 @@ export interface StatementResult {
   error: string | null;
   /** A table of variations, drawn as a table (the output has it as text too). */
   table?: VariationTable;
+  /** A table of signs, asked for with `signs`. */
+  signTable?: SignTable;
   /** A graph asked for with `graph f`. */
   graph?: GraphData;
 }

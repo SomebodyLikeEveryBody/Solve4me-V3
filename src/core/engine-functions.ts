@@ -307,7 +307,11 @@ export abstract class FunctionsEngine extends SetsEngine {
     const arrivalSet = this.resolveOperators(largest(arrival));
     // 1. D_f: where the rule has a value, in the start set and with an image in the arrival set
     //    (the given one, or the largest one for a deduced arrival set).
-    const analysed = await this.analyseRule(x, rule, startSet, isAuto(arrival) ? null : arrivalSet, arrivalSet);
+    // f ∘ g: its sets are already computed.
+    const known = (this as unknown as { composed?: WeakMap<Term, { domain: Term; image: Term | null }> }).composed?.get(given);
+    // The sets with their objects' definitions replaced too: {a, b, c} with a := 1 is {1, b, c} for the checks.
+    const [startChecked, arrivalChecked] = [this.expandDefinitions(largest(start)), this.expandDefinitions(largest(arrival))];
+    const analysed = known ?? (await this.analyseRule(x, rule, startChecked, isAuto(arrival) ? null : arrivalChecked, arrivalChecked));
     const domain = analysed.domain;
     if (isAuto(start) && !domain) {
       throw new S4MError(`${show(given)}: the set of definition could not be computed; give the sets, ƒ(A → B, ${x} ↦ …)`);
@@ -330,6 +334,11 @@ export abstract class FunctionsEngine extends SetsEngine {
     let image: Term | null = null;
     if (isAuto(arrival) && !notes.length) image = arrivalFinal;
     else if (domain) image = analysed.image;
+    // {a} ∪ {b} ∪ {c}, an image by pieces: {a, b, c}.
+    const listed = (t: Term): Term[] | null => t.t === 'op' && t.op === 'finite' ? t.args
+      : t.t === 'op' && t.op === 'union' ? (() => { const [l, r] = t.args.map(listed); return l && r ? [...l, ...r] : null; })() : null;
+    const items = image ? listed(image) : null;
+    if (image && items && image.t === 'op' && image.op === 'union') image = op('finite', ...items.filter((u, i) => items.findIndex((v) => key(v) === key(u)) === i));
     info.image = image;
     // 3. Facts: f ∈ 𝓕(A → B), and f ∈ 𝓕_A(A → B) if every element of A has an image.
     const label = `definition, ${formatRefs(this.kb.refStyle, [this.at])}`;
@@ -427,7 +436,17 @@ export abstract class FunctionsEngine extends SetsEngine {
         return f;
       }
     };
-    return { lo: { ...r.lo, value: await simplify(r.lo.value) }, hi: { ...r.hi, value: await simplify(r.hi.value) } };
+    // An open end where the rule has no value (ln at 0⁺, reached through √x): Giac gives ±infinity, an infinite end.
+    const end = async (e: Range['lo']): Promise<Range['lo']> => {
+      if (!e.value) return e;
+      const f = fold(e.value);
+      if (f.t !== 'num') {
+        const text = await evaluate(f).catch(() => '');
+        if (/^[-+]?infinity$/.test(text.trim()) && !e.closed) return { value: null, closed: false, sign: text.trim().startsWith('-') ? -1 : 1 };
+      }
+      return { ...e, value: await simplify(e.value) };
+    };
+    return { lo: await end(r.lo), hi: await end(r.hi) };
   }
 
   /**
@@ -441,6 +460,8 @@ export abstract class FunctionsEngine extends SetsEngine {
     const p = negated ? (prop as Extract<Term, { t: 'op' }>).args[0] : prop;
     if (p.t !== 'op' || p.op !== 'eq') return null;
     const named = (t: Term) => {
+      // ƒ(A → B, x ↦ …) itself (f ∘ g once computed): its start set is its set of definition.
+      if (isLambda(t)) return { name: show(t), value: t, domain: partsOf(t).start };
       const info = t.t === 'sym' ? this.kb.symbols.get(t.name) : undefined;
       return info?.value && isLambda(info.value) ? info : null;
     };

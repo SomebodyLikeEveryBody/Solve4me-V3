@@ -43,7 +43,7 @@ export const op = (o: string, ...args: Term[]): Term => ({ t: 'op', op: o, args 
 export const sym = (name: string): Term => ({ t: 'sym', name });
 
 /** Relations, properties and connectives: the terms that are propositions. */
-const PROP_OPS = new Set(['in', 'notin', 'subseteq', 'subsetneq', 'lt', 'le', 'gt', 'ge', 'eq', 'neq', 'not', 'and', 'or', 'implies', 'monotone', 'bounded', 'regular', 'regularAt', 'signed']);
+const PROP_OPS = new Set(['in', 'notin', 'subseteq', 'subsetneq', 'lt', 'le', 'gt', 'ge', 'eq', 'neq', 'not', 'and', 'or', 'implies', 'monotone', 'bounded', 'regular', 'regularAt', 'signed', 'convex', 'divides']);
 export function isProp(t: Term): boolean {
   return t.t === 'op' && (PROP_OPS.has(t.op) || t.op.startsWith('is:'));
 }
@@ -129,10 +129,10 @@ export function key(t: Term): string {
 
 const SET_GLYPH: Record<SetName, string> = { N: 'ℕ', Z: 'ℤ', Q: 'ℚ', R: 'ℝ', C: 'ℂ' };
 const REL_GLYPH: Record<string, string> = {
-  in: '∈', notin: '∉', subseteq: '⊆', subsetneq: '⊊', lt: '<', le: '≤', gt: '>', ge: '≥', eq: '=', neq: '≠',
+  in: '∈', notin: '∉', subseteq: '⊆', subsetneq: '⊊', lt: '<', le: '≤', gt: '>', ge: '≥', eq: '=', neq: '≠', divides: '∣',
 };
 const PREC: Record<string, number> = {
-  implies: 1, or: 2, and: 3, not: 4, add: 6, sub: 6, union: 6, setminus: 6, mul: 7, div: 7, inter: 7, neg: 8, pow: 9,
+  implies: 1, or: 2, and: 3, not: 4, add: 6, sub: 6, union: 6, setminus: 6, mul: 7, div: 7, mod: 7, inter: 7, neg: 8, pow: 9,
 };
 
 function wrap(child: Term, parentPrec: number): string {
@@ -159,7 +159,10 @@ export function show(t: Term): string {
     case 'op': {
       const a = t.args;
       if (REL_GLYPH[t.op]) return `${show(a[0])} ${REL_GLYPH[t.op]} ${show(a[1])}`;
-      if (t.op.startsWith('is:')) return `${show(a[0])} is ${t.op.slice(3)}`;
+      if (t.op.startsWith('is:')) {
+        const said: Record<string, string> = { lefttotal: 'left-total', righttotal: 'right-total', equivalence: 'an equivalence', order: 'an order', strictorder: 'a strict order', totalorder: 'a total order' };
+        return `${show(a[0])} is ${said[t.op.slice(3)] ?? t.op.slice(3)}`;
+      }
       switch (t.op) {
         case 'not': {
           // ¬(x = 1) is written x ≠ 1, ¬(x ∈ E) is written x ∉ E; other relations keep ¬( ).
@@ -206,6 +209,31 @@ export function show(t: Term): string {
           return a[0].t === 'num' && (a[0].p < 0n || a[0].q !== 1n) ? `(${show(a[0])})^${e}` : `${wrap(a[0], 9)}^${e}`;
         }
         case 'apply': return `${show(a[0])}(${a.slice(1).map(show).join(', ')})`;
+        case 'tuple': return a.length === 1 ? `(${show(a[0])},)` : `(${a.map(show).join(', ')})`;
+        // A × B × C (n-ary); (A × B) × C, a product of two, keeps its brackets.
+        case 'tprod': return a.map((u) => (u.t === 'op' && ['tprod', 'union', 'setminus', 'add', 'sub'].includes(u.op) ? `(${show(u)})` : show(u))).join(' × ');
+        case 'tpow': return `${wrap(a[0], 9)}${a[1].t === 'num' && a[1].q === 1n && a[1].p >= 0n ? [...String(a[1].p)].map((c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]).join('') : `^${wrap(a[1], 9)}`}`;
+        // card(ℕ) is ℵ₀, card(ℝ) is 𝔠, the power of the continuum.
+        case 'rel': return `Rel(${show(a[0])} → ${show(a[1])}, ${show(a[2])})`;
+        case 'relmake': return a.length === 1 ? `Rel(${show(a[0])})` : `Rel(${show(a[0])} → ${show(a[1])}, ${show(a[2])})`;
+        case 'relcompl': return `¬${a[0].t === 'sym' ? show(a[0]) : `(${show(a[0])})`}`;
+        case 'relgraph': return `GR(${show(a[0])})`;
+        case 'reldl': return a[0].t === 'sym' ? `DL_${show(a[0])}` : `DL(${show(a[0])})`;
+        case 'reldr': return a[0].t === 'sym' ? `DR_${show(a[0])}` : `DR(${show(a[0])})`;
+        case 'relclass': return a[0].t === 'sym' ? `[${show(a[1])}]_${show(a[0])}` : `[${show(a[1])}]_(${show(a[0])})`;
+        // x R y as written, not as the product x·R·y it is read as.
+        case 'holds': {
+          const e = a[0];
+          if (e.t === 'op' && e.op !== 'apply' && e.args[0].t === 'op') return `${show(e.args[0].args[0])} ${show(e.args[0].args[1])} ${show(e.args[1])}`;
+          return show(e);
+        }
+        case 'card': return a[0].t === 'set' && a[0].name === 'N' ? 'ℵ₀' : a[0].t === 'set' && a[0].name === 'R' ? '𝔠' : `card(${show(a[0])})`;
+        case 'aleph1': return 'ℵ₁';
+        case 'len': return `len(${show(a[0])})`;
+        case 'ifactor': return `factor(${show(a[0])})`;
+        case 'divisors': return `divisors(${show(a[0])})`;
+        case 'gcd': case 'lcm': return `${t.op}(${a.map(show).join(', ')})`;
+        case 'mod': return `${wrap(a[0], 7)} mod ${wrap(a[1], 8)}`;
         case 'Pow': return `𝒫(${show(a[0])})`;
         case 'FA': return `𝓕_A(${show(a[0])} → ${show(a[1])})`;
         case 'Fun': return `𝓕(${show(a[0])} → ${show(a[1])})`;
@@ -225,6 +253,25 @@ export function show(t: Term): string {
           if (a[0].t === 'set' && a[1].t === 'op' && a[1].op === 'finite' && a[1].args.length === 1 && isZero(a[1].args[0])) return `${show(a[0])}*`;
           return `${wrap(a[0], 6)} ∖ ${wrap(a[1], 7)}`;
         case 'inter':
+          // [a, b] ∩ ℤ (as written ⟦a, b⟧) is written ⟦a, b⟧; ]a, b[ ∩ ℤ is ⟧a, b⟦. With ℕ, the same
+          // when a ≥ 0 is a number ([1, n] ∩ ℕ is ⟦1, n⟧); a < 0 starts it at 0 ([-2, n] ∩ ℕ is ⟦0, n⟧).
+          {
+            const [I, S] = a[0].t === 'set' ? [a[1], a[0]] : [a[0], a[1]];
+            const sixth = !(a[0].t === 'set' && (a[1].t === 'op' && (a[1].op === 'ico' || a[1].op === 'ioo') && isZero(a[1].args[0]) && isPlusInf(a[1].args[1])));
+            if (sixth && S.t === 'set' && (S.name === 'Z' || S.name === 'N') && I.t === 'op' && ['icc', 'ico', 'ioc', 'ioo'].includes(I.op)) {
+              let [lo, hi] = I.op === 'icc' ? ['⟦', '⟧'] : I.op === 'ico' ? ['⟦', '⟦'] : I.op === 'ioc' ? ['⟧', '⟧'] : ['⟧', '⟦'];
+              let from: Term | null = I.args[0];
+              const f0: Term = I.args[0];
+              const lower = f0.t === 'num' ? f0 : f0.t === 'op' && f0.op === 'neg' && f0.args[0].t === 'num' ? { t: 'num' as const, p: -f0.args[0].p, q: f0.args[0].q } : null;
+              const minusInf = f0.t === 'op' && f0.op === 'neg' && f0.args[0].t === 'op' && f0.args[0].op === 'inf';
+              if (S.name === 'N') {
+                if (lower && lower.p < 0n) [from, lo] = [{ t: 'num', p: 0n, q: 1n }, '⟦'];
+                else if (minusInf) [from, lo] = [{ t: 'num', p: 0n, q: 1n }, '⟦'];
+                else if (!lower) from = null; // [a, n] ∩ ℕ, a unknown: as written
+              }
+              if (from) return `${lo}${show(from)}, ${show(I.args[1])}${hi}`;
+            }
+          }
           // S ∩ [0, +∞[ is written S₊, S ∩ ]0, +∞[ is written S₊*.
           if (a[0].t === 'set' && a[1].t === 'op' && (a[1].op === 'ico' || a[1].op === 'ioo') && isZero(a[1].args[0]) && isPlusInf(a[1].args[1])) {
             return `${show(a[0])}₊${a[1].op === 'ioo' ? '*' : ''}`;
@@ -266,8 +313,12 @@ export function show(t: Term): string {
           if (text.startsWith('-') && !(b.t === 'op' && (b.op === 'add' || b.op === 'sub'))) return `${main} - ${text.slice(1)}`;
           return `${main} + ${text}`;
         }
+        case 'signs': return a[1].t === 'op' && a[1].op === 'keep' ? `signs(${show(a[0])})` : `signs(${show(a[0])}, on ${show(a[1])})`;
         case 'asymptotes': return a[1].t === 'op' && a[1].op === 'keep' ? `asymptotes(${show(a[0])})` : `asymptotes(${show(a[0])}, on ${show(a[1])})`;
-        case 'graph': return a[1].t === 'op' && a[1].op === 'keep' ? `graph(${show(a[0])})` : `graph(${show(a[0])}, on ${show(a[1])})`;
+        case 'graph': {
+          const fs = [a[0], ...a.slice(2)].map(show).join(', ');
+          return a[1].t === 'op' && a[1].op === 'keep' ? `graph(${fs})` : `graph(${fs}, on ${show(a[1])})`;
+        }
         case 'jmul': return show({ ...t, op: 'mul' }); // a product written with a space, before the engine reads it
         case 'variations': return a[1].t === 'op' && a[1].op === 'keep' ? `variations(${show(a[0])})` : `variations(${show(a[0])}, on ${show(a[1])})`;
         case 'fmax': case 'fmin': {
@@ -287,6 +338,13 @@ export function show(t: Term): string {
           const k = a[2].t === 'num' ? a[2].p : 1n;
           return `${show(a[0])} is ${k === 1n ? 'positive' : k === -1n ? 'negative' : k === 2n ? 'nonnegative' : 'nonpositive'}${a[1].t === 'op' && a[1].op === 'keep' ? '' : ` on ${show(a[1])}`}`;
         }
+        case 'compose': {
+          // f ∘ g ∘ h without brackets (it is associative); brackets around anything but a name or ƒ(…).
+          const part = (u: Term, left: boolean) => (u.t !== 'op' || u.op === 'lambda' || u.op === 'tuple' || (left && u.op === 'compose') ? show(u) : `(${show(u)})`);
+          return `${part(a[0], true)} ∘ ${part(a[1], false)}`;
+        }
+        case 'tangent': return `tangent(${show(a[0])}, ${show(a[1])})`;
+        case 'convex': return `${show(a[0])} is ${a[2].t === 'num' && a[2].p < 0n ? 'concave' : 'convex'}${a[1].t === 'op' && a[1].op === 'keep' ? '' : ` on ${show(a[1])}`}`;
         case 'regularAt': return `${show(a[0])} is ${a[2].t === 'num' && a[2].p === 1n ? 'differentiable' : 'continuous'} at ${show(a[1])}`;
         case 'lim': {
           // lim(g, x → a⁺)
@@ -329,7 +387,9 @@ export function show(t: Term): string {
         case 'builder': {
           // {x ∈ A | P}, the bound variable shown as a plain name.
           const [x, set, p] = a;
-          const bare = (u: Term): Term => (u.t === 'var' && x.t === 'var' && u.name === x.name ? { t: 'sym', name: u.name } : u.t === 'op' ? { ...u, args: u.args.map(bare) } : u);
+          // x, or a pattern of names (x, y) for a set of pairs.
+          const names = new Set(x.t === 'var' ? [x.name] : x.t === 'op' ? x.args.filter((v) => v.t === 'var').map((v) => (v as { name: string }).name) : []);
+          const bare = (u: Term): Term => (u.t === 'var' && names.has(u.name) ? { t: 'sym', name: u.name } : u.t === 'op' ? { ...u, args: u.args.map(bare) } : u);
           return `{${show(bare(x))} ∈ ${show(set)} | ${show(bare(p))}}`;
         }
       }

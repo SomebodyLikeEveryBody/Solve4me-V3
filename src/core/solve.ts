@@ -92,6 +92,7 @@ const SYMBOL: Record<string, string> = { N: 'ℕ', Z: 'ℤ', Q: 'ℚ', R: 'ℝ',
 
 const n = (p: bigint, q = 1n): Term => fold({ t: 'num', p, q });
 const ZERO = n(0n);
+const TWO = n(2n);
 const INF: Term = op('inf');
 const MINUS_INF: Term = op('neg', INF);
 
@@ -277,6 +278,171 @@ async function solveInFinite(ctx: SolveContext, prop: Term, shown: Term, x: stri
   return { set, proof: note(`${x} ∈ ${show(set)}`, `Solutions in ${show(domain)}, each element tested`, [fact.proof, ...steps]) };
 }
 
+
+/**
+ * The intersection of intervals (ℝ, ∅) with ends such as ⅇ or ln(3), which
+ * normalizeRealSet does not compare: the greater lower end, the smaller upper
+ * end. Null for anything else, or ends that cannot be compared.
+ */
+function meet(t: Term): Term | null {
+  type I = { lo: Term | null; loClosed: boolean; hi: Term | null; hiClosed: boolean } | 'empty';
+  const isInf = (e: Term) => e.t === 'op' && (e.op === 'inf' || (e.op === 'neg' && e.args[0].t === 'op' && e.args[0].op === 'inf'));
+  const read = (u: Term): I | null => {
+    if (u.t === 'set' && u.name === 'R') return { lo: null, loClosed: false, hi: null, hiClosed: false };
+    if (u.t === 'op' && u.op === 'finite' && !u.args.length) return 'empty';
+    if (u.t === 'op' && u.op === 'inter') {
+      let acc: I | null = read(u.args[0]);
+      for (const v of u.args.slice(1)) {
+        const w = read(v);
+        if (!acc || !w) return null;
+        if (acc === 'empty' || w === 'empty') { acc = 'empty'; continue; }
+        const cmp = (a: Term, b: Term) => compareByBounds(a, b);
+        let lo = acc.lo, loClosed = acc.loClosed, hi = acc.hi, hiClosed = acc.hiClosed;
+        if (w.lo) {
+          const c = lo ? cmp(w.lo, lo) : 1;
+          if (c === null) return null;
+          if (c > 0) [lo, loClosed] = [w.lo, w.loClosed]; else if (c === 0) loClosed = loClosed && w.loClosed;
+        }
+        if (w.hi) {
+          const c = hi ? cmp(w.hi, hi) : -1;
+          if (c === null) return null;
+          if (c < 0) [hi, hiClosed] = [w.hi, w.hiClosed]; else if (c === 0) hiClosed = hiClosed && w.hiClosed;
+        }
+        if (lo && hi) {
+          const c = cmp(lo, hi);
+          if (c === null) return null;
+          if (c > 0 || (c === 0 && !(loClosed && hiClosed))) { acc = 'empty'; continue; }
+        }
+        acc = { lo, loClosed, hi, hiClosed };
+      }
+      return acc;
+    }
+    if (u.t === 'op' && INTERVAL_OPS.includes(u.op)) {
+      const [a, b] = u.args;
+      return { lo: isInf(a) ? null : a, loClosed: u.op === 'icc' || u.op === 'ico', hi: isInf(b) ? null : b, hiClosed: u.op === 'icc' || u.op === 'ioc' };
+    }
+    return null;
+  };
+  const r = read(t);
+  if (!r) return null;
+  if (r === 'empty') return op('finite');
+  if (!r.lo && !r.hi) return { t: 'set', name: 'R' };
+  if (r.lo && r.hi && compareByBounds(r.lo, r.hi) === 0) return op('finite', r.lo);
+  const o = r.loClosed ? (r.hiClosed ? 'icc' : 'ico') : r.hiClosed ? 'ioc' : 'ioo';
+  return op(o, r.lo ?? op('neg', op('inf')), r.hi ?? op('inf'));
+}
+
+type Rel = 'lt' | 'le' | 'gt' | 'ge';
+const REL_TEXT: Record<Rel, string> = { lt: '<', le: '≤', gt: '>', ge: '≥' };
+const FLIP: Record<Rel, Rel> = { lt: 'gt', le: 'ge', gt: 'lt', ge: 'le' };
+
+/**
+ * An inequality u ⋚ k with exp, ln or √ around x, solved by their inverses
+ * (all three are increasing): ⅇ^u < k ⇔ u < ln(k) for k > 0, and never for
+ * k ≤ 0; ln(u) < k ⇔ 0 < u < ⅇ^k; √u < k ⇔ 0 ≤ u < k² for k > 0… The
+ * conditions found are solved in turn (the same way, or as polynomial or
+ * rational inequalities), and their solutions intersected. Null when none of
+ * these applies.
+ */
+async function solveInequalityByInverse(ctx: SolveContext, rel0: Rel, left: Term, right: Term, shown: Term, x: string): Promise<Solutions | null> {
+  const has = (t: Term) => symbolsOf(t).has(x);
+  let [l, r, rel] = has(left) ? [left, right, rel0] : [right, left, FLIP[rel0]];
+  if (has(r) || !has(l)) return null;
+  const steps: Proof[] = [];
+  const text = (a: Term, b: Term, q: Rel) => `${show(a)} ${REL_TEXT[q]} ${show(b)}`;
+  const rewrite = (to: string, label: string) => steps.push(note(`${text(l, r, rel)} ⇔ ${to}`, label));
+  const sign = (t: Term): number | null => {
+    const c = compareByBounds(t, ZERO);
+    if (c !== null) return c;
+    return t.t === 'num' ? (t.p === 0n ? 0 : t.p > 0n ? 1 : -1) : null;
+  };
+  // c·u + d ⋚ e: u ⋚ (e - d)/c, the direction turned over by a negative c.
+  for (let k = 0; k < 8; k++) {
+    if (l.t !== 'op') break;
+    const [a, b] = l.args;
+    const move = (nl: Term, nr: Term, nrel: Rel, label: string) => { rewrite(text(nl, nr, nrel), label); [l, r, rel] = [nl, nr, nrel]; };
+    if ((l.op === 'add' || l.op === 'sub') && !has(b)) { move(a, fold(op(l.op === 'add' ? 'sub' : 'add', r, b)), rel, 'Rearranged'); continue; }
+    if (l.op === 'add' && !has(a)) { move(b, fold(op('sub', r, a)), rel, 'Rearranged'); continue; }
+    if (l.op === 'sub' && !has(a)) { move(b, fold(op('sub', a, r)), FLIP[rel], 'Rearranged'); continue; }
+    if (l.op === 'neg') { move(a, fold(op('neg', r)), FLIP[rel], 'Both sides multiplied by -1: the direction turns over'); continue; }
+    if ((l.op === 'mul' || l.op === 'jmul') && !has(a) && a.t === 'num' && a.p !== 0n) {
+      move(b, fold(op('div', r, a)), a.p > 0n ? rel : FLIP[rel], a.p > 0n ? 'Both sides divided by a positive number' : 'Both sides divided by a negative number: the direction turns over');
+      continue;
+    }
+    if (l.op === 'div' && !has(b) && b.t === 'num' && b.p !== 0n) {
+      move(a, fold(op('mul', r, b)), b.p > 0n ? rel : FLIP[rel], b.p > 0n ? 'Both sides multiplied by a positive number' : 'Both sides multiplied by a negative number: the direction turns over');
+      continue;
+    }
+    break;
+  }
+  const all = (why: string): Solutions => {
+    steps.push(note(`${text(l, r, rel)} for every ${x}`, why));
+    const set: Term = { t: 'set', name: 'R' };
+    return { set, proof: note(`${x} ∈ ℝ`, `Solutions in ℝ of ${show(shown)}`, steps) };
+  };
+  const none = (why: string): Solutions => {
+    steps.push(note(`${text(l, r, rel)} has no solution`, why));
+    return { set: op('finite'), proof: note(`${x} ∈ ∅`, `Solutions in ℝ of ${show(shown)}`, steps) };
+  };
+  // The conditions, each solved, then intersected.
+  const both = async (conds: [Term, Rel | 'eq', Term][], to: string, label: string): Promise<Solutions> => {
+    rewrite(to, label);
+    let set: Term | null = null;
+    for (const [a, q, b] of conds) {
+      const prop = op(q, a, b);
+      const inner = q === 'eq'
+        ? (await solveByInverse(ctx, a, b, prop, x)) ?? (await solve(ctx, prop, prop, x, null))
+        : (await solveInequalityByInverse(ctx, q, a, b, prop, x)) ?? (await solve(ctx, prop, prop, x, null));
+      steps.push(inner.proof);
+      set = set ? op('inter', set, inner.set) : inner.set;
+    }
+    const member = (n: Term, S: Term) => decideExactly(op('in', n, S))?.value ?? null;
+    const result = normalizeRealSet(set!, member as never) ?? meet(set!) ?? set!;
+    return { set: result, proof: note(`${x} ∈ ${show(result)}`, `Solutions in ℝ of ${show(shown)}`, steps) };
+  };
+  // x alone: an interval.
+  if (l.t === 'sym' && l.name === x) {
+    const k = tidy(r);
+    const inf = rel === 'lt' || rel === 'le' ? op('neg', op('inf')) : op('inf');
+    const set = rel === 'lt' ? op('ioo', inf, k) : rel === 'le' ? op('ioc', inf, k) : rel === 'gt' ? op('ioo', k, inf) : op('ico', k, inf);
+    return { set, proof: note(`${x} ∈ ${show(set)}`, `Solutions in ℝ of ${show(shown)}`, steps) };
+  }
+  if (l.t !== 'op') return null;
+  const u = l.args[0];
+  const strict = rel === 'lt' || rel === 'gt';
+  const below = rel === 'lt' || rel === 'le';
+  // ⅇ^u ⋚ k.
+  if (l.op === 'fn:exp' || (l.op === 'pow' && l.args[0].t === 'op' && l.args[0].op === 'euler')) {
+    const v = l.op === 'fn:exp' ? u : l.args[1];
+    const s = sign(r);
+    if (s === null) return null;
+    if (s <= 0) return below ? none(`ⅇ^u > 0 for every u, and ${show(r)} ≤ 0`) : all(`ⅇ^u > 0 ≥ ${show(r)} for every u`);
+    const k = tidy(fold(op('fn:ln', r)));
+    return both([[v, rel, k]], text(v, k, rel), 'Inverse of exp, increasing: ⅇ^u ⋚ k ⇔ u ⋚ ln(k), for k > 0');
+  }
+  // ln(u) ⋚ k: u > 0 as well, when u is bounded above.
+  if (l.op === 'fn:ln') {
+    const k = tidy(fold(op('pow', op('euler'), r)));
+    if (below) return both([[u, 'gt', ZERO], [u, rel, k]], `0 < ${text(u, k, rel)}`, 'Inverse of ln, increasing on ℝ₊*: ln(u) ⋚ k ⇔ u ⋚ ⅇ^k, with u > 0');
+    return both([[u, rel, k]], text(u, k, rel), 'Inverse of ln, increasing on ℝ₊*: ln(u) ⋚ k ⇔ u ⋚ ⅇ^k (then u > 0)');
+  }
+  // √u ⋚ k: u ≥ 0 as well.
+  if (l.op === 'fn:sqrt') {
+    const s = sign(r);
+    if (s === null) return null;
+    if (below) {
+      if (s < 0 || (s === 0 && strict)) return none(`√u ≥ 0, and ${show(r)} ${s < 0 ? '<' : '≤'} 0`);
+      if (s === 0) return both([[u, 'eq', ZERO]], `${show(u)} = 0`, '√u ≤ 0 ⇔ u = 0');
+      const k2 = fold(op('pow', r, TWO));
+      return both([[u, 'ge', ZERO], [u, rel, k2]], `0 ≤ ${text(u, k2, rel)}`, 'Inverse of √, increasing on ℝ₊: √u ⋚ k ⇔ 0 ≤ u ⋚ k², for k > 0');
+    }
+    if (s < 0 || (s === 0 && !strict)) return both([[u, 'ge', ZERO]], `${show(u)} ≥ 0`, `√u ≥ 0 ${s < 0 ? '>' : '≥'} ${show(r)}: true wherever √u has a value`);
+    const k2 = fold(op('pow', r, TWO));
+    return both([[u, rel, k2]], text(u, k2, rel), 'Inverse of √, increasing on ℝ₊: √u ⋚ k ⇔ u ⋚ k², for k ≥ 0 (then u ≥ 0)');
+  }
+  return null;
+}
+
 type Kind = 'eq' | 'ne' | 'pos' | 'nonneg' | 'neg' | 'nonpos';
 
 async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Term, rank: number): Promise<Solutions> {
@@ -302,6 +468,10 @@ async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Ter
     if (rational) return rational;
     if (kind === 'eq' && rank === RANK.R) {
       const inverse = await solveByInverse(ctx, written.args[0], written.args[1], shown, x);
+      if (inverse) return inverse;
+    }
+    if ((written.op === 'lt' || written.op === 'le' || written.op === 'gt' || written.op === 'ge') && rank === RANK.R) {
+      const inverse = await solveInequalityByInverse(ctx, written.op, written.args[0], written.args[1], shown, x);
       if (inverse) return inverse;
     }
     throw new SolveError(`solve: only polynomial and rational equations and inequalities are solved exactly for now; nsolve ${show(shown)} gives certified decimal solutions`);
@@ -356,6 +526,11 @@ async function solveInNumbers(ctx: SolveContext, prop: Term, shown: Term, X: Ter
     }
     return null;
   };
+  if (kind === 'eq' && poly.degree <= 0 && key(poly.expanded) === '0') {
+    // 0 = 0: every number is a solution.
+    const set = { t: 'set', name: NAMES[rank] } as Term;
+    return { set, proof: note(`${x} ∈ ${show(set)}`, `Solutions in ${S} of ${show(shown)}: it holds for every ${x}`, steps) };
+  }
   if (kind === 'eq') {
     const kept: Term[] = [];
     for (const r of inSet) {

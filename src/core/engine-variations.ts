@@ -23,16 +23,17 @@ import { gcdBig, lcmBig } from './engine-helpers';
 import { S4MError } from './errors';
 import { AnalysisEngine, isInf, note, sideIn, toSym, toVar } from './engine-analysis';
 import { renderProof } from './engine-helpers';
-import { intervalTerm, isAuto, isLambda, partsOf, type Lambda, type Range } from './functions';
+import { applyRule, intervalTerm, isAuto, isLambda, partsOf, type Lambda, type Range } from './functions';
 import { latticePointsIn } from './engine-sets';
 import { isIntegral } from './lattice';
 import { compare as compareByBounds } from './periodic';
 import type { Proof } from './kb';
 import { replaceX, valueText, type Value } from './limits';
 import type { Answer } from './prover';
-import { fold, key, op, show, type Term } from './terms';
-import { tableText, type Cell, type Column, type Span, type VariationTable } from './variations-table';
-import { floatOf, isTrigonometric, periodicCopies, sampleCurves, yWindow, type GraphData, type GraphPoint } from './plot';
+import { fold, key, num, op, show, symbolsOf, type Term } from './terms';
+import { finiteSet } from './deciders';
+import { signTableText, tableText, type Cell, type Column, type SignRow, type SignTable, type Span, type VariationTable } from './variations-table';
+import { evalAt, floatOf, isTrigonometric, periodicCopies, sampleCurves, yWindow, type GraphData, type GraphPoint } from './plot';
 
 const R: Term = { t: 'set', name: 'R' };
 const ZERO: Term = { t: 'num', p: 0n, q: 1n };
@@ -41,6 +42,19 @@ const PLUS_INF: Term = op('inf');
 const MINUS_INF: Term = op('neg', op('inf'));
 
 /** The function studied: f, its restriction, or f's rule on another set. */
+/** The convexity of a function: its intervals, convex (s > 0), concave (s < 0) or affine (s = 0), and its inflection points. */
+interface Convexity {
+  d2: Term;
+  x: string;
+  pieces: { s: number; set: Term }[];
+  inflections: { at: Term; value: Term; approx: boolean }[];
+  /** A point of each sign, for a counterexample. */
+  witness: { t: Term; s: number } | null;
+  /** Points inside S where f is defined and ∂²f is not. */
+  undefinedInside: Term[];
+  proof: Proof;
+}
+
 interface Studied {
   fn: Lambda;
   x: string;
@@ -147,6 +161,8 @@ export abstract class VariationsEngine extends AnalysisEngine {
   lastTable: VariationTable | null = null;
   /** The last graph asked for with `graph f`, for the notebook. */
   lastGraph: GraphData | null = null;
+  /** The last table of signs, for the notebook. */
+  lastSigns: SignTable | null = null;
 
   // ---------------------------------------------------------------- statements
 
@@ -167,6 +183,11 @@ export abstract class VariationsEngine extends AnalysisEngine {
       this.lastTable = t;
       return [t.heading, tableText(t), ...t.extrema, 'Justification:', t.justification].join('\n');
     }
+    if (expr.t === 'op' && expr.op === 'signs') {
+      const t = await this.signTable(expr.args[0], expr.args[1], show(expr));
+      this.lastSigns = t;
+      return [t.heading, signTableText(t), ...(t.sentence ? [t.sentence] : []), 'Justification:', t.justification].join('\n');
+    }
     if (expr.t === 'op' && expr.op === 'asymptotes') {
       const b = await this.build(expr.args[0], expr.args[1], `asymptotes(${show(expr.args[0])})`);
       const list = await this.asymptotesOf(b);
@@ -174,7 +195,18 @@ export abstract class VariationsEngine extends AnalysisEngine {
       if (!list.length) return `${head}: none (no infinite limit${b.cols.some((c) => c.inf) ? '' : ', and no end at ±∞'})`;
       return [`${head}:`, ...list.map((a) => renderProof(a.proof))].join('\n');
     }
+    if (expr.t === 'op' && expr.op === 'graph' && (expr.args.length > 2 || expr.args[0].t === 'op' && expr.args[0].op === 'compose')) {
+      const r = await this.graphsOf([expr.args[0], ...expr.args.slice(2)], expr.args[1]);
+      this.lastGraph = r.g;
+      return [`${r.g.heading}: drawn in the notebook`, ...r.lines].join('\n');
+    }
     if (expr.t === 'op' && expr.op === 'graph') {
+      // A tuple, a function on a finite set: its points.
+      const points = await this.discreteCurve(expr.args[0], expr.args[1]);
+      if (points) {
+        this.lastGraph = points;
+        return `${points.heading}, drawn in the notebook`;
+      }
       const b = await this.build(expr.args[0], expr.args[1], `graph(${show(expr.args[0])})`);
       const g = await this.graphOf(b);
       this.lastGraph = g;
@@ -188,6 +220,9 @@ export abstract class VariationsEngine extends AnalysisEngine {
       this.lastTable = t;
       return [t.heading, tableText(t), ...t.extrema, 'Justification:', t.justification].join('\n');
     }
+    if (expr.t === 'op' && expr.op === 'tangent') {
+      return renderProof((await this.tangent(expr)).proof);
+    }
     if (expr.t === 'op' && (expr.op === 'fmax' || expr.op === 'fmin')) {
       const r = await this.extremum(expr);
       return `${show(expr)} = ${show(r.value)}, at ${r.where}\n${renderProof(r.proof)}`;
@@ -197,11 +232,18 @@ export abstract class VariationsEngine extends AnalysisEngine {
 
   /** max(f) and min(f) inside a term: their values, justified below. */
   protected override async resolveAnalysis(t: Term, steps: Proof[]): Promise<Term> {
-    if (t.t === 'op' && (t.op === 'variations' || t.op === 'graph' || t.op === 'asymptotes')) throw new S4MError(`${show(t)} is a statement of its own: write it alone on its line`);
+    if (t.t === 'op' && (t.op === 'variations' || t.op === 'graph' || t.op === 'asymptotes' || t.op === 'signs')) throw new S4MError(`${show(t)} is a statement of its own: write it alone on its line`);
     if (t.t === 'op' && (t.op === 'fmax' || t.op === 'fmin')) {
       const r = await this.extremum(t);
       steps.push(r.proof);
       return r.value;
+    }
+    if (t.t === 'op' && t.op === 'compose') return this.composition(t, steps);
+    if (t.t === 'op' && t.op === 'tangent') {
+      const r = await this.tangent(t);
+      if (!r.fn) throw new S4MError(`${show(t)}: ${r.text[0].toLowerCase()}${r.text.slice(1)}`);
+      steps.push(r.proof);
+      return r.fn;
     }
     return super.resolveAnalysis(t, steps);
   }
@@ -286,6 +328,826 @@ export abstract class VariationsEngine extends AnalysisEngine {
     if (!e.value) throw new S4MError(`${show(t)}: no ${word}: ${e.why}`);
     if (e.approx) throw new S4MError(`${show(t)}: the ${word} is reached at ${e.where}, a zero of ∂${b.st.name} found by nsolve: its exact value is not known (≈ ${show(e.value)})`);
     return { value: e.value, where: e.where, proof: note(`${show(t)} = ${show(e.value)}`, `the ${word} of Im_${b.st.name} = ${show(b.image!)}, reached at ${e.where}`, [b.proof]) };
+  }
+
+  // ---------------------------------------------------------------- composition
+
+  /** The sets already computed for f ∘ g, so that Let h := f ∘ g does not compute them again. */
+  protected composed = new WeakMap<Term, { domain: Term; image: Term | null }>();
+
+  /** A function declared without a rule (f ∈ 𝓕(A → B)): f ∘ g stays a symbolic term. */
+  private declaredFunction(f: Term): boolean {
+    return f.t === 'sym' && this.kb.hyps.some((h) => h.prop.t === 'op' && h.prop.op === 'in' && key(h.prop.args[0]) === key(f)
+      && h.prop.args[1].t === 'op' && (h.prop.args[1].op === 'Fun' || h.prop.args[1].op === 'FA'));
+  }
+
+  /**
+   * f ∘ g: the function x ↦ f(g(x)), its start set {x ∈ Src_g : g(x) ∈ Src_f}
+   * where f(g(x)) has a value (the whole of Src_g when Tgt_g ⊆ Src_f), its
+   * arrival set its image, else Tgt_f. Rules by pieces compose piece by piece.
+   */
+  protected async composition(t: Extract<Term, { t: 'op' }>, steps: Proof[]): Promise<Term> {
+    const [f0, g0] = t.args;
+    const [f, g] = [await this.resolveAnalysis(f0, steps), await this.resolveAnalysis(g0, steps)];
+    const shown = show(t);
+    // f ∘ (a, b, c) = (f(a), f(b), f(c)): a tuple is a function on ⟦1, n⟧.
+    const tupleOf = (u: Term) => { const v = u.t === 'sym' ? this.kb.symbols.get(u.name)?.value : u; return v && v.t === 'op' && v.op === 'tuple' ? v : null; };
+    const [tf, tg] = [tupleOf(f), tupleOf(g)];
+    // (a, b, c) as a function: k ↦ a if k = 1, b if k = 2, c if k = 3, from ⟦1, 3⟧ onto {a, b, c}.
+    const asRule = (t: Extract<Term, { t: 'op' }>): Lambda => {
+      const k: Term = { t: 'var', name: 'k' };
+      const body = op('pieces', ...t.args.map((c, j) => op('piece', c, op('eq', k, num(BigInt(j + 1))))));
+      return op('lambda', k, body, op('inter', op('icc', num(1n), num(BigInt(t.args.length))), { t: 'set', name: 'Z' }), op('finite', ...t.args)) as Lambda;
+    };
+    // (a, b, c) ∘ (3, 1): (c, a), when every component of the right one is an index of the left one.
+    if (tf && tg) {
+      const n = tf.args.length;
+      const parts: Term[] = [];
+      for (const j of tg.args) {
+        const k = this.expandDefinitions(j);
+        if (!(k.t === 'num' && k.q === 1n && k.p >= 1n && k.p <= BigInt(n))) throw new S4MError(`${shown}: ${show(j)} ∉ ⟦1, ${n}⟧ = Src_${show(f0)}, so ${shown} is not a tuple`);
+        parts.push(tf.args[Number(k.p) - 1]);
+      }
+      const t = op('tuple', ...parts);
+      steps.push(note(`${shown} = ${show(t)}`, `(${shown})_k = ${show(f0)}_(${show(g0)}_k): the components of ${show(f0)} at the indices given by ${show(g0)}`));
+      return t;
+    }
+    const [F, G] = [tf ? asRule(tf) : this.asFunction(f), this.asFunction(g)];
+    if (tg && F) {
+      const Sf = this.resolveOperators(isAuto(partsOf(F).start) ? (partsOf(F).start as Extract<Term, { t: 'op' }>).args[0] : partsOf(F).start);
+      const parts: Term[] = [];
+      for (const c of tg.args) {
+        const inside = await this.decideExpanded(op('in', this.expandDefinitions(c), Sf));
+        if (inside.value !== 'True') throw new S4MError(`${shown}: ${show(c)} ∉ Src_${show(f0)} = ${show(Sf)}${inside.value === 'False' ? '' : ' (not proved)'}, so ${shown} is not a tuple`);
+        parts.push(fold(applyRule(F, c)));
+      }
+      const t = op('tuple', ...parts);
+      steps.push(note(`${shown} = ${show(t)}`, `a tuple is a function on ⟦1, ${tg.args.length}⟧: (${shown})_k = ${show(f0)}(${show(g0)}_k)`));
+      return t;
+    }
+    if (!F || !G) {
+      const bad = [f, g].find((u) => !this.asFunction(u) && !this.declaredFunction(u));
+      if (bad) throw new S4MError(`${shown}: ${show(bad)} is not a function`);
+      return op('compose', f, g); // declared functions: a term, for the theorems
+    }
+    // A name as an index or before a bracket: Src_(f ∘ g), (f ∘ g)(x).
+    const [nf, ng] = [f0, g0].map((u) => (u.t === 'sym' ? u.name : `(${show(u)})`));
+    const pf = partsOf(F), pg = partsOf(G);
+    const [bf, bg] = [this.expandDefinitions(pf.body), this.expandDefinitions(pg.body)];
+    const isPieces = (b: Term) => b.t === 'op' && b.op === 'pieces';
+    const y = pg.x;
+    // The rule: f's rule at g(x); g by pieces: f at each piece.
+    let body: Term;
+    if (isPieces(bg)) {
+      if (isPieces(bf)) throw new S4MError(`${shown}: f and g both by pieces: not handled yet`);
+      body = op('pieces', ...(bg as Extract<Term, { t: 'op' }>).args.map((p) => {
+        const [e, c] = (p as Extract<Term, { t: 'op' }>).args;
+        return op('piece', applyRule({ ...F, args: [F.args[0], bf, ...F.args.slice(2)] } as Lambda, e), c);
+      }));
+    } else {
+      body = applyRule({ ...F, args: [F.args[0], bf, ...F.args.slice(2)] } as Lambda, bg);
+    }
+    const [Sf, Sg, Tf, Tg] = [pf.start, pg.start, pf.arrival, pg.arrival].map((s) => this.resolveOperators(isAuto(s) ? (s as Extract<Term, { t: 'op' }>).args[0] : s));
+    const proof: Proof[] = [];
+    // 1. {x ∈ Src_g : g(x) ∈ Src_f}.
+    let A1: Term | null;
+    let viaRule = false;
+    const within = await this.rangesWithin(Tg, Sf).catch(() => false);
+    if (within) {
+      A1 = Sg;
+      proof.push(note(`{${y} ∈ Src_${ng} : ${ng}(${y}) ∈ Src_${nf}} = Src_${ng} = ${show(Sg)}`, `Tgt_${ng} = ${show(Tg)} ⊆ Src_${nf} = ${show(Sf)}`));
+    } else {
+      A1 = (await this.analyseRule(y, bg, Sg, Sf, Sf)).domain;
+      // g(x) ∈ I ∪ J: solved for each interval, then the union.
+      const comps = this.componentsOf(Sf);
+      if (A1 && A1.t === 'op' && A1.op === 'builder' && comps && comps.length > 1) {
+        const pieces: Term[] = [];
+        for (const c of comps) {
+          const I = unionOfRanges([c]);
+          const d = (await this.analyseRule(y, bg, Sg, I, I)).domain;
+          if (!d || (d.t === 'op' && d.op === 'builder')) { pieces.length = 0; break; }
+          pieces.push(d);
+        }
+        if (pieces.length) A1 = this.normalized(pieces.reduce((u, v) => op('union', u, v)));
+      }
+      if (A1 && A1.t === 'op' && A1.op === 'builder') A1 = null;
+      // Src_f finite ({1, 2, 3} for a tuple): g(x) = v solved for each of its elements, the solutions put together.
+      const listed = !A1 ? finiteSet(Sf) : null;
+      if (!A1 && listed && listed.t === 'op' && listed.op === 'finite' && listed.args.length <= 50) {
+        let t = 't_';
+        while (this.kb.symbols.has(t)) t += '_';
+        const T: Term = { t: 'sym', name: t };
+        const saved = this.kb.clone();
+        const found: Term[] = [];
+        try {
+          this.declare(t, 'generic', null, null);
+          await this.hypothesis(op('in', T, Sg));
+          for (const v of listed.args) {
+            const r = await this.solutions(op('eq', replaceX(toSym(bg, y), y, T), v), t).catch(() => null);
+            const set = r?.set;
+            if (!set || !(set.t === 'op' && set.op === 'finite')) { found.length = 0; found.push(op('fail')); break; }
+            found.push(...set.args);
+          }
+        } finally {
+          this.kb.restore(saved);
+        }
+        if (!(found.length === 1 && found[0].t === 'op' && found[0].op === 'fail')) {
+          const kept: Term[] = [];
+          for (const c of found) if (await this.member(c, Sg)) kept.push(c);
+          A1 = op('finite', ...kept);
+          viaRule = true;
+          proof.push(note(`{${y} ∈ Src_${ng} : ${ng}(${y}) ∈ Src_${nf}} = ${show(A1)}`, `${ng}(${y}) = v solved for each v ∈ ${show(listed)}`));
+        }
+      }
+      // Src_f is where f's rule has a value: {x : g(x) ∈ Src_f} is where f(g(x)) has one.
+      if (!A1) {
+        const natural = (await this.analyseRule(pf.x, bf, R, null, R).catch(() => ({ domain: null }))).domain;
+        if (natural && (await this.decideExpanded(op('eq', natural, Sf))).value === 'True') {
+          const d = (await this.analyseRule(y, body, Sg, null, R).catch(() => ({ domain: null }))).domain;
+          if (d && !(d.t === 'op' && d.op === 'builder')) {
+            A1 = d;
+            viaRule = true;
+            proof.push(note(`{${y} ∈ Src_${ng} : ${ng}(${y}) ∈ Src_${nf}} = ${show(d)}`, `Src_${nf} = ${show(Sf)} is where the rule of ${nf} has a value: this is where ${show(toSym(body, y))} has one`));
+          }
+        }
+      }
+      if (!A1) throw new S4MError(`${shown}: {${y} ∈ Src_${ng} : ${ng}(${y}) ∈ Src_${nf}} could not be computed; give ${ng} a smaller start set: ${nf} ∘ ${ng}|_I`);
+      if (!viaRule) proof.push(note(`{${y} ∈ Src_${ng} : ${ng}(${y}) ∈ Src_${nf}} = ${show(A1)}`, `${ng}(${y}) = ${show(applyRule(G, { t: 'sym', name: y }))} ∈ ${show(Sf)}, solved for ${y} ∈ ${show(Sg)}`));
+    }
+    // 2. Where f(g(x)) has a value, and the image.
+    const empty = (s: Term) => s.t === 'op' && s.op === 'finite' && !s.args.length;
+    let start: Term, arrival: Term;
+    if (empty(A1)) {
+      start = op('finite');
+      arrival = op('finite');
+      proof.push(note(`Src = ∅: ${shown} is the empty function`, 'no element of Src_' + ng + ' has an image in Src_' + nf));
+    } else {
+      // f has a value on all of Src_f: f(g(x)) has one on all of A1.
+      // (A tuple has a value at each index.)
+      const Df = tf ? Sf : (f.t === 'sym' ? this.kb.symbols.get(f.name)?.domain : null) ?? (await this.analyseRule(pf.x, bf, Sf, null, Tf)).domain;
+      const whole = Df ? key(Df) === key(Sf) || (await this.rangesWithin(Sf, Df).catch(() => false)) : false;
+      const r = await this.analyseRule(y, body, A1, null, Tf).catch(() => ({ domain: null, image: null }));
+      // On a finite start set, the image is the set of the values.
+      if (whole && !r.image && A1.t === 'op' && A1.op === 'finite') {
+        const values: Term[] = [];
+        for (const c of A1.args) values.push(await this.valueOf(op('lambda', { t: 'var', name: y }, body, A1, Tf) as Lambda, c));
+        r.image = this.normalized(op('finite', ...values.filter((v, i) => values.findIndex((w) => key(w) === key(v)) === i)));
+      }
+      if (whole) r.domain = A1;
+      if (!r.domain) throw new S4MError(`${shown}: the set of definition of x ↦ ${show(toSym(body, y))} could not be computed`);
+      start = r.domain;
+      if (key(start) !== key(A1)) proof.push(note(`Src = ${show(start)}`, `where ${show(toSym(body, y))} has a value`));
+      if (empty(start)) {
+        arrival = op('finite');
+        proof.push(note(`Src = ∅: ${shown} is the empty function`, 'no value anywhere'));
+      } else if (r.image) {
+        arrival = r.image;
+        proof.push(note(`Tgt = Im = ${show(r.image)}`, `image of ${show(start)}`));
+      } else {
+        arrival = Tf;
+        proof.push(note(`Tgt = Tgt_${nf} = ${show(Tf)} (image not computed)`, `Im ⊆ Tgt_${nf}`));
+      }
+    }
+    const h = op('lambda', { t: 'var', name: y }, body, start, arrival) as Lambda;
+    this.composed.set(h, { domain: start, image: proof.some((p) => (p.text ?? '').includes('image not computed')) ? null : arrival });
+    steps.push(note(`${shown} = ${show(h)}`, `(${shown})(${y}) = ${nf}(${ng}(${y}))`, proof));
+    return h;
+  }
+
+  /** The compositions in t replaced by their functions (for the statements that study a function). */
+  protected async withCompositions(t: Term, steps: Proof[]): Promise<Term> {
+    if (t.t !== 'op') return t;
+    if (t.op === 'compose') return this.composition(t, steps);
+    const args: Term[] = [];
+    for (const a of t.args) args.push(await this.withCompositions(a, steps));
+    return { ...t, args };
+  }
+
+  // ---------------------------------------------------------------- graphs of functions on finite sets
+
+  /**
+   * The points (k, f(k)) of a tuple or of a function whose start set is finite:
+   * its graph is these points, with no curve between them. Null for another
+   * function; an error when a value is not a real number with a value.
+   */
+  protected async discreteCurve(f0: Term, on: Term): Promise<GraphData | null> {
+    const v = f0.t === 'sym' ? this.kb.symbols.get(f0.name)?.value : f0;
+    const tuple = v && v.t === 'op' && v.op === 'tuple' ? v : null;
+    const fn = tuple ? null : this.asFunction(f0);
+    if (!tuple && !fn) return null;
+    let xs: Term[];
+    if (tuple) xs = tuple.args.map((_, k) => num(BigInt(k + 1)));
+    else {
+      const start = partsOf(fn!).start;
+      const S = this.resolveOperators(isAuto(start) ? (start as Extract<Term, { t: 'op' }>).args[0] : start);
+      const listed = finiteSet(S) ?? finiteSet(this.normalized(S));
+      if (!listed || listed.t !== 'op' || listed.op !== 'finite') return null;
+      xs = listed.args;
+    }
+    if (!(on.t === 'op' && on.op === 'keep')) {
+      const I = this.resolveOperators(on);
+      const kept: Term[] = [];
+      for (const k of xs) if (await this.member(k, I)) kept.push(k);
+      xs = kept;
+    }
+    if (xs.length > 500) throw new S4MError(`graph(${show(f0)}): ${xs.length} points, 500 at most`);
+    const name = f0.t === 'sym' ? f0.name : 'f';
+    const points: GraphPoint[] = [];
+    for (const k of xs) {
+      // The value with the objects' definitions replaced (a := 1 in a rule a if x = 1, …).
+      const y = tuple ? this.expandDefinitions(tuple.args[Number((k as { p: bigint }).p) - 1]) : this.expandDefinitions(await this.valueOf(fn!, k));
+      const [px, py] = [floatOf(k), floatOf(y)];
+      if (!Number.isFinite(px) || !Number.isFinite(py)) throw new S4MError(`graph(${show(f0)}): ${name}(${show(k)}) = ${show(y)} is not a real number with a value, so it cannot be drawn`);
+      points.push({ x: px, y: py, filled: true, label: `(${show(k)}, ${show(y)})` });
+    }
+    const X = points.map((p) => p.x), Y = points.map((p) => p.y);
+    const [x0, x1] = X.length ? [Math.min(...X), Math.max(...X)] : [0, 1];
+    const [y0, y1] = Y.length ? [Math.min(...Y), Math.max(...Y)] : [0, 1];
+    const mx = Math.max(1, (x1 - x0) * 0.1), my = Math.max(1, (y1 - y0) * 0.1);
+    return {
+      heading: `Graph of ${name}: ${points.length} point${points.length === 1 ? '' : 's'}`,
+      name, x: 'x', rule: { t: 'num', p: 0n, q: 1n },
+      xmin: x0 - mx, xmax: x1 + mx, ymin: Math.min(0, y0 - my), ymax: Math.max(0, y1 + my),
+      breaks: [], asymptotes: [], lines: [], verticalLabels: [], points, period: null, piTicks: false, discrete: true,
+    };
+  }
+
+  // ---------------------------------------------------------------- several graphs
+
+  /**
+   * graph(f, g, …): the curves in one frame, each in its colour, the window
+   * holding them all (or I for all), and their intersection points, exact
+   * (solve on the window) or certified (nsolve).
+   */
+  protected async graphsOf(fs: Term[], on: Term): Promise<{ g: GraphData; lines: string[] }> {
+    if (fs.length > 6) throw new S4MError(`graph: at most 6 curves (${fs.length} given)`);
+    const steps: Proof[] = [];
+    const curves: { g: GraphData; fn: Lambda | null; D: Term; legend: string }[] = [];
+    for (const f0 of fs) {
+      // tangent(f, a) and the like: their values first.
+      const has = (t: Term): boolean => t.t === 'op' && (['tangent', 'fmax', 'fmin', 'lim', 'limf', 'deriv', 'pderiv', 'compose'].includes(t.op) || t.args.some(has));
+      const f = has(f0) ? await this.resolveAnalysis(f0, steps) : f0;
+      const points = await this.discreteCurve(f, on);
+      if (points) {
+        // No intersections are looked for with a set of points.
+        curves.push({ g: { ...points, legend: f0.t === 'sym' ? f0.name : show(f0) }, fn: null, D: op('finite'), legend: f0.t === 'sym' ? f0.name : show(f0) });
+        continue;
+      }
+      const b = await this.build(f, on, `graph(${show(f0)})`);
+      const g = await this.graphOf(b);
+      const legend = f0.t === 'sym' ? f0.name : `${b.st.name} = ${show(f0)}`;
+      curves.push({ g: { ...g, legend }, fn: b.st.fn, D: b.D, legend: f0.t === 'sym' ? f0.name : b.st.name });
+    }
+    const gs = curves.map((c) => c.g);
+    const xmin = Math.min(...gs.map((g) => g.xmin)), xmax = Math.max(...gs.map((g) => g.xmax));
+    const ymin = Math.min(...gs.map((g) => g.ymin)), ymax = Math.max(...gs.map((g) => g.ymax));
+    // The window as exact numbers, for the intersections.
+    const exact = (v: number): Term => {
+      const q = 1000000n;
+      return fold({ t: 'num', p: BigInt(Math.round(v * 1e6)), q });
+    };
+    const keep = on.t === 'op' && on.op === 'keep';
+    const W = keep ? op('icc', exact(xmin), exact(xmax)) : this.resolveOperators(on);
+    const intersections: GraphPoint[] = [];
+    const lines: string[] = [];
+    for (let i = 0; i < curves.length; i++) {
+      for (let j = i + 1; j < curves.length; j++) {
+        const [a, c] = [curves[i], curves[j]];
+        if (a.g.discrete || c.g.discrete) continue;
+        const pair = `${a.legend} and ${c.legend}`;
+        try {
+          const found = await this.meetings(a.fn!, c.fn!, W, a.D, c.D);
+          if (found === 'same') { lines.push(`${pair} coincide on ${show(this.normalized(W))}.`); continue; }
+          if (!found.length) { lines.push(`${pair} do not meet on ${show(this.normalized(W))}.`); continue; }
+          const text = found.map((p) => `(${p.approx ? '≈ ' : ''}${show(p.at)}, ${p.approx ? '≈ ' : ''}${show(p.value)})`);
+          lines.push(`Intersection point${found.length > 1 ? 's' : ''} of ${pair}: ${text.join(', ')}.`);
+          found.forEach((p, k) => {
+            const [px, py] = [floatOf(p.at), floatOf(p.value)];
+            if (Number.isFinite(px) && Number.isFinite(py)) intersections.push({ x: px, y: py, filled: true, label: text[k] });
+          });
+        } catch (e) {
+          lines.push(`Intersection points of ${pair}: not computed (${(e instanceof Error ? e.message : String(e)).split('\n')[0]}).`);
+        }
+      }
+    }
+    const names = curves.map((c) => c.legend).join(', ');
+    const one = curves.length === 1 ? `Graph of ${gs[0].legend}` : `Graphs of ${names}`;
+    const heading = keep ? one : `${one}, for x ∈ ${show(W)}`;
+    const [first, ...others] = gs;
+    return {
+      g: { ...first, heading, xmin, xmax, ymin, ymax, others, intersections, piTicks: gs.some((g) => g.piTicks) },
+      lines: [...lines, ...(steps.length ? ['where:', ...steps.map(renderProof)] : [])],
+    };
+  }
+
+  /** The points where f = g on W (and where both are defined): 'same' when they coincide there. */
+  private async meetings(f: Lambda, g: Lambda, W: Term, Df: Term, Dg: Term): Promise<{ at: Term; value: Term; approx: boolean }[] | 'same'> {
+    const [pf, pg] = [partsOf(f), partsOf(g)];
+    if ([pf.body, pg.body].some((b) => b.t === 'op' && b.op === 'pieces')) throw new S4MError('a rule by pieces');
+    // Only where both are defined.
+    const where = this.normalized(op('inter', W, op('inter', Df, Dg)));
+    if (where.t === 'op' && where.op === 'finite' && !where.args.length) return [];
+    // nsolve works on an interval: one at a time.
+    const parts = this.componentsOf(where);
+    if (parts && parts.length > 1) {
+      const all: { at: Term; value: Term; approx: boolean }[] = [];
+      for (const part of parts) {
+        const found = await this.meetings(f, g, unionOfRanges([part]), Df, Dg);
+        if (found === 'same') return 'same';
+        all.push(...found);
+      }
+      return all;
+    }
+    W = where;
+    const saved = this.kb.clone();
+    let t = 't_';
+    while (this.kb.symbols.has(t)) t += '_';
+    const T: Term = { t: 'sym', name: t };
+    const at = (p: { x: string; body: Term }) => replaceX(toSym(p.body, p.x), p.x, T);
+    let found: { set: Term }, approx = false;
+    try {
+      this.declare(t, 'generic', null, null);
+      await this.hypothesis(op('in', T, W));
+      const prop = op('eq', at(pf), at(pg));
+      try {
+        found = await this.solutions(prop, t);
+      } catch {
+        found = await this.solutions(prop, t, false, 10);
+        approx = true;
+      }
+    } finally {
+      this.kb.restore(saved);
+    }
+    let set = found.set;
+    if (!(set.t === 'op' && set.op === 'finite')) set = this.normalized(op('inter', set, W));
+    if (!(set.t === 'op' && set.op === 'finite')) {
+      if ((await this.rangesWithin(W, set).catch(() => false))) return 'same';
+      throw new S4MError(`the solutions are ${show(set)}`);
+    }
+    const out: { at: Term; value: Term; approx: boolean }[] = [];
+    for (const c of set.args) {
+      if (!(await this.member(c, W)) || !(await this.member(c, Df)) || !(await this.member(c, Dg))) continue;
+      let value = await this.valueOf(f, c);
+      if (approx) {
+        // f(c) or g(c), whichever is the plainer decimal (0 for g = 0 rather than 2.5·10⁻¹¹).
+        const both = await Promise.all([value, await this.valueOf(g, c)].map((v) => approximateNumber(v, 10).catch(() => v)));
+        value = show(both[1]).length < show(both[0]).length ? both[1] : both[0];
+      }
+      out.push({ at: c, value, approx });
+    }
+    const order = await Promise.all(out.map((p) => floatOf(p.at)));
+    return out.map((p, k) => ({ p, v: order[k] })).sort((u, v) => u.v - v.v).map((u) => u.p);
+  }
+
+  // ---------------------------------------------------------------- tangents
+
+  /**
+   * tangent(f, a): the affine function x ↦ ∂f(a)·(x - a) + f(a) when f is
+   * differentiable at a; otherwise the limits of (f(x) - f(a))/(x - a) on each
+   * side tell what there is: a half-tangent at an end of D_f, a vertical
+   * tangent, two half-tangents (an angular point, a cusp), or none.
+   */
+  protected async tangent(t: Extract<Term, { t: 'op' }>): Promise<{ fn: Lambda | null; text: string; proof: Proof }> {
+    const [f, a] = t.args;
+    const shown = show(t);
+    const fn = this.asFunction(f);
+    if (!fn) throw new S4MError(`${shown}: ${show(f)} is not a function defined by a rule`);
+    const n = f.t === 'sym' ? f.name : 'f';
+    const { x, body, start } = partsOf(fn);
+    const at = this.resolveOperators(a);
+    if (symbolsOf(at).size) throw new S4MError(`${shown}: ${show(at)} must be a number`);
+    const D = (f.t === 'sym' ? this.kb.symbols.get(f.name)?.domain : undefined) ?? (await this.analyseRule(x, body, start, null, R)).domain ?? start;
+    if (!(await this.member(at, D))) throw new S4MError(`${shown}: ${n} is not defined at ${show(at)} (D_${n} = ${show(D)}), so it has no tangent there`);
+    const value = await this.valueOf(fn, at);
+    const X: Term = { t: 'sym', name: x };
+    const num = (p: number): Term => ({ t: 'num', p: BigInt(p), q: 1n });
+    // The line y = m·(x - a) + f(a), as a·x + b.
+    const line = async (m: Term): Promise<Term> => {
+      const b = await this.simplifiedNumber(fold(op('sub', value, op('mul', m, at))));
+      if ((await this.order(m, ZERO)) === 0) return b;
+      return linear(m, X, (await this.order(b, ZERO)) === 0 ? null : b);
+    };
+    const affine = (e: Term): Lambda => op('lambda', { t: 'var', name: x }, toVar(e, x), R, R) as Lambda;
+    const minusA = (await this.order(at, ZERO)) === 0 ? x : `(${x} ${((await this.order(at, ZERO)) ?? 0) < 0 ? `+ ${show(fold(op('neg', at)))}` : `- ${show(at)}`})`;
+    const eq = `y = ${n}'(${show(at)})·${minusA} + ${n}(${show(at)})`;
+    // At an end of D_f, the tangent is a half-tangent.
+    const end = !sideIn(D, at, -1) ? 1 : !sideIn(D, at, 1) ? -1 : 0;
+    const kind = end ? `Half-tangent to ${n} at ${show(at)}, ${end < 0 ? 'on the left' : 'on the right'}` : `Tangent to ${n} at ${show(at)}`;
+    // Differentiable at a: the slope is ∂f(a).
+    try {
+      const d = await this.deriveFunction(fn, { t: 'sym', name: n }, 1);
+      if (await this.member(at, partsOf(d.f).start)) {
+        const slope = await this.valueOf(d.f, at);
+        const e = await line(slope);
+        const why = d.proof.children.find((c) => (c.text ?? show(c.prop)).includes(` at ${show(at)}`));
+        return {
+          fn: affine(e),
+          text: `${kind}: y = ${show(e)}`,
+          proof: note(`${kind}: y = ${show(e)}`, `${eq}, with ${n}(${show(at)}) = ${show(value)} and ∂${n}(${show(at)}) = ${show(slope)}`, why ? [why] : [d.proof]),
+        };
+      }
+    } catch { /* ∂f not computed: the limits below */ }
+    // Otherwise: the limit of the difference quotient on each side.
+    const ruleNear = await this.pieceNear(fn, x, at);
+    const quotient = (rule: Term) => op('div', op('sub', rule, value), op('sub', X, at));
+    const steps: Proof[] = [];
+    const sides: { side: -1 | 1; v: Value | null }[] = [];
+    for (const side of [-1, 1] as const) {
+      if (!sideIn(D, at, side)) continue;
+      const q = quotient(ruleNear(side));
+      const shownLim = op('lim', q, X, at, num(side));
+      const r = await this.limitOn(q, x, D, at, num(side), shownLim, (s) => quotient(ruleNear(s))).catch(() => null);
+      if (r) steps.push(r.proof);
+      sides.push({ side, v: r ? r.value : null });
+    }
+    const word = (s: -1 | 1) => (s < 0 ? 'on the left' : 'on the right');
+    const why = (text: string) => note(text, `limits of (${n}(${x}) - ${n}(${show(at)}))/${minusA} at ${show(at)}`, steps);
+    if (!sides.length) throw new S4MError(`${shown}: ${show(at)} is an isolated point of D_${n}: no tangent there`);
+    const unknown = sides.find((s) => !s.v || s.v.kind === 'bounded');
+    if (unknown) {
+      const text = `No tangent to ${n} at ${show(at)}: the difference quotient has no limit ${word(unknown.side)}${unknown.v ? '' : ' (or it could not be computed)'}`;
+      return { fn: null, text, proof: why(text) };
+    }
+    const halves: string[] = [];
+    for (const s of sides) {
+      const v = s.v!;
+      if (v.kind === 'finite') { halves.push(`y = ${show(await line(v.v))} ${word(s.side)}`); }
+      else halves.push(`x = ${show(at)} (vertical) ${word(s.side)}`);
+    }
+    // One side only, at an end of D_f: a half-tangent.
+    if (sides.length === 1) {
+      const v = sides[0].v!;
+      if (v.kind === 'finite') {
+        const e = await line(v.v);
+        const text = `Half-tangent to ${n} at ${show(at)}, ${word(sides[0].side)}: y = ${show(e)}`;
+        return { fn: affine(e), text, proof: why(text) };
+      }
+      const text = `Vertical half-tangent to ${n} at ${show(at)}, ${word(sides[0].side)}: x = ${show(at)}`;
+      return { fn: null, text, proof: why(text) };
+    }
+    const [l, r] = [sides[0].v!, sides[1].v!];
+    if (l.kind === 'finite' && r.kind === 'finite' && (await this.order(l.v, r.v)) === 0) {
+      // The same limit on each side: f is differentiable at a after all (a junction of pieces).
+      const e = await line(l.v);
+      const text = `Tangent to ${n} at ${show(at)}: y = ${show(e)}`;
+      return { fn: affine(e), text, proof: note(text, `${eq}, ${n} being differentiable at ${show(at)}: the difference quotient has the limit ${show(l.v)} on each side`, steps) };
+    }
+    if (l.kind === 'inf' && r.kind === 'inf') {
+      const text = l.sign === r.sign
+        ? `Vertical tangent to ${n} at ${show(at)}: x = ${show(at)}`
+        : `No tangent to ${n} at ${show(at)}: a cusp, with the vertical half-tangent x = ${show(at)} on each side`;
+      return { fn: null, text, proof: why(text) };
+    }
+    const text = `No tangent to ${n} at ${show(at)}: two half-tangents, ${halves.join(', ')}`;
+    return { fn: null, text, proof: why(text) };
+  }
+
+  // ---------------------------------------------------------------- convexity
+
+  /**
+   * The convexity of f on S, from the sign of ∂²f (a table of signs, not
+   * shown): convex where ∂²f ≥ 0 (∂f increasing), concave where ∂²f ≤ 0; an
+   * inflection point where ∂²f changes sign, f being differentiable there.
+   */
+  protected async convexity(name: string, fn: Lambda, S: Term, D: Term, shown: string, periodic = false): Promise<Convexity> {
+    const { x, body } = partsOf(fn);
+    if (body.t === 'op' && body.op === 'pieces') throw new S4MError(`${shown}: a rule by pieces: convexity not computed`);
+    const e = toSym(body, x);
+    const d2 = await this.deriveExpression(e, x, 2);
+    const d1 = await this.deriveExpression(e, x, 1);
+    const compS = this.componentsOf(S), compD = this.componentsOf(D);
+    if (!compS || !compD) throw new S4MError(`${shown}: ${show(S)} is not a union of finitely many intervals`);
+    const steps: Proof[] = [...d2.steps];
+    const pieces: { s: number; set: Term }[] = [];
+    const inflections: { at: Term; value: Term; approx: boolean }[] = [];
+    let witness: { t: Term; s: number } | null = null;
+    const undefinedInside: Term[] = [];
+    if (!symbolsOf(d2.value).has(x)) {
+      // ∂²f constant: one sign on every interval of S.
+      const s = await this.order(d2.value, ZERO);
+      if (s === null) throw new S4MError(`${shown}: the sign of ∂²${name} = ${show(d2.value)} could not be decided`);
+      for (const r of compS) pieces.push({ s, set: unionOfRanges([r]) });
+    } else {
+      // A fresh name for the variable, in case x is an object with a value.
+      let v = x;
+      while (this.kb.symbols.get(v)?.value) v += '_';
+      const data = await this.signData(v === x ? d2.value : replaceX(d2.value, x, { t: 'sym', name: v }), S, shown);
+      steps.push(...data.steps.map((p) => (v === x ? p : renamed(p, v, x))));
+      const { cols, signs, marks } = data;
+      const inFD = async (t: Term) => (await this.inComponents(compS, t)) && (await this.inComponents(compD, t));
+      const differentiableAt = async (t: Term) => {
+        try { await this.checkDomains(fold(replaceX(d1.value, x, t))); return true; } catch { return false; }
+      };
+      const point = (c: Point) => (c.inf ? (c.inf > 0 ? PLUS_INF : MINUS_INF) : c.at!);
+      for (let i = 0; i < signs.length; i++) {
+        const s = signs[i];
+        if (!s) continue;
+        if (!witness || s < 0) witness = witness && witness.s < 0 ? witness : { t: between(cols[i], cols[i + 1]), s };
+        // Across a zero of ∂²f where its sign does not change: one interval.
+        let j = i;
+        while (j + 1 < signs.length && signs[j + 1] === s && marks[j + 1] === '0') j++;
+        const lo = !cols[i].inf && (await inFD(cols[i].at!));
+        const hi = !cols[j + 1].inf && (await inFD(cols[j + 1].at!));
+        pieces.push({ s, set: cols[i].inf < 0 && cols[j + 1].inf > 0 ? R : op(lo ? (hi ? 'icc' : 'ico') : hi ? 'ioc' : 'ioo', point(cols[i]), point(cols[j + 1])) });
+        i = j;
+      }
+      for (let k = 1; k + 1 < cols.length; k++) {
+        const c = cols[k];
+        if (c.inf || !(await inFD(c.at!))) continue;
+        const [l, r] = [signs[k - 1], signs[k]];
+        if (marks[k] === '‖' && l && r) undefinedInside.push(c.at!);
+        if (!l || !r || l === r || !(await differentiableAt(c.at!))) continue;
+        inflections.push({ at: c.at!, value: await this.valueOf(fn, c.at!), approx: data.approx.has(key(c.at!)) });
+      }
+      // f periodic, studied on one period: its ends are one point, an inflection point if the sign changes across it.
+      const [first, last] = [cols[0], cols[cols.length - 1]];
+      const [s0, s1] = [signs[0], signs[signs.length - 1]];
+      if (periodic && !first.inf && s0 && s1 && s0 !== s1 && (await inFD(first.at!)) && (await differentiableAt(first.at!))) {
+        inflections.unshift({ at: first.at!, value: await this.valueOf(fn, first.at!), approx: data.approx.has(key(first.at!)) });
+      }
+    }
+    steps.push(note(`${name} is convex where ∂²${name} ≥ 0, concave where ∂²${name} ≤ 0`, `∂${name} is increasing where ∂²${name} ≥ 0, decreasing where ∂²${name} ≤ 0; an inflection point where ∂²${name} changes sign, ${name} being differentiable there`));
+    return { d2: d2.value, x, pieces, inflections, witness, undefinedInside, proof: note(`Convexity of ${name}`, `sign of ∂²${name}`, steps) };
+  }
+
+  /** The lines of `about f, all` for the convexity. */
+  protected async convexityLines(name: string, c: Convexity, b: Built | null): Promise<string[]> {
+    const prefix = b?.period ? `on one period ${show(b.st.S)}, ` : '';
+    const why = `   [∂²${name}(${c.x}) = ${show(c.d2)}]`;
+    if (c.pieces.length && c.pieces.every((p) => p.s === 0)) return [`Convexity: ${name} is affine: both convex and concave${why}`];
+    const words = c.pieces.map((p) => `${p.s > 0 ? 'convex' : 'concave'} on ${show(this.normalized(p.set))}`);
+    const value = (p: Convexity['inflections'][number]) => `${p.approx ? '≈ ' : ''}${show(p.value)}`;
+    const points: string[] = [];
+    for (const p of c.inflections) {
+      points.push(b?.period ? `(${c.x}, ${value(p)}) for ${await this.familyText(b, p.at, p.approx)}` : `(${p.approx ? '≈ ' : ''}${show(p.at)}, ${value(p)})`);
+    }
+    const inflection = points.length
+      ? `Inflection point${points.length > 1 || b?.period ? 's' : ''}: ${points.join(', ')}.`
+      : 'No inflection point.';
+    return [`Convexity: ${prefix}${words.join(', ')}${why}`, inflection];
+  }
+
+  /** f is convex [on I], f is concave [on I]: ∂²f ≥ 0 (≤ 0) on the interval I. */
+  private async convexQuestion(prop: Extract<Term, { t: 'op' }>): Promise<Answer> {
+    const [f, I, kind] = prop.args;
+    const want = (kind as { p: bigint }).p > 0n ? 1 : -1;
+    const fn = this.asFunction(f)!;
+    const n = f.t === 'sym' ? f.name : 'f';
+    const start = partsOf(fn).start;
+    const S = I.t === 'op' && I.op === 'keep' ? start : this.resolveOperators(I);
+    const comps = this.componentsOf(S);
+    if (!comps || comps.length !== 1) throw new S4MError(`${show(prop)}: convexity is a property on an interval, and ${show(S)} is not one; ask on each of its intervals`);
+    const D = (f.t === 'sym' ? this.kb.symbols.get(f.name)?.domain : null) ?? start;
+    if (!(await this.rangesWithin(S, D))) throw new S4MError(`${show(prop)}: ${n} is not defined on all of ${show(S)} (D_${n} = ${show(D)})`);
+    const c = await this.convexity(n, fn, S, D, show(prop));
+    const word = want > 0 ? 'convex' : 'concave';
+    const bad = c.pieces.find((p) => p.s === -want);
+    if (bad) {
+      const t = c.witness && c.witness.s === -want ? c.witness.t : null;
+      const at = t ? `: ∂²${n}(${show(t)}) ${want > 0 ? '<' : '>'} 0` : '';
+      return { value: 'False', proof: note(`${n} is not ${word} on ${show(S)}${at}`, `${n} is ${want > 0 ? 'strictly concave' : 'strictly convex'} on ${show(this.normalized(bad.set))}`, [c.proof]) };
+    }
+    if (c.undefinedInside.length) return { value: 'Unknown', proof: note(`${show(prop)}: not decided`, `∂²${n} is not defined at ${c.undefinedInside.map(show).join(', ')}`, [c.proof]) };
+    return { value: 'True', proof: note(`${n} is ${word} on ${show(S)}`, `∂²${n} ${want > 0 ? '≥' : '≤'} 0 on ${show(S)}: ∂${n} is ${want > 0 ? 'increasing' : 'decreasing'} there`, [c.proof]) };
+  }
+
+  // ---------------------------------------------------------------- tables of signs
+
+  /**
+   * signs(f), signs(expr) [on I]: the table of signs, one row per factor (as
+   * written, else as Giac factors it), then the row of the whole expression:
+   * each factor's zeros (solve, else nsolve on a bounded set), its sign on each
+   * interval between the points (a value test: no zero inside, continuous), and
+   * the sign of the product or quotient by the rule of signs.
+   */
+  protected async signTable(arg: Term, on: Term, shown: string): Promise<SignTable> {
+    return (await this.signData(arg, on, shown)).table;
+  }
+
+  /** The table of signs, with what it is made of: its points, the sign of the whole on each interval, and the approximate points. */
+  protected async signData(arg: Term, on: Term, shown: string): Promise<{ table: SignTable; cols: Point[]; signs: (number | null)[]; marks: string[]; approx: Set<string>; steps: Proof[]; x: string }> {
+    let x: string, body: Term, S: Term, label: string, name: string;
+    let named = '';
+    const fn = this.asFunction(arg);
+    if (fn) {
+      const st = await this.studied(arg, on, shown);
+      x = st.x; body = partsOf(st.fn).body; S = st.S; name = st.name; label = `${name}(${x})`;
+      // A restriction or an extension keeps its own name, said once: "g = f|_I, the restriction of f to I".
+      if (st.heading.startsWith('Variations of ') && name !== show(arg)) named = st.heading.slice('Variations of '.length);
+      if (body.t === 'op' && body.op === 'pieces') throw new S4MError(`${shown}: a rule by pieces has no factors; its sign is in "variations ${show(arg)}"`);
+    } else {
+      const e = this.expandDefinitions(arg);
+      const objects = [...symbolsOf(e)].filter((s) => this.kb.symbols.get(s)?.kind === 'generic' || !this.kb.symbols.has(s));
+      if (objects.length !== 1) throw new S4MError(`${shown}: the expression must have one variable${objects.length ? ` (it has ${objects.join(', ')})` : ''}`);
+      // x(x - 1): brackets after the variable multiply.
+      // exp(x)(x - 2), (x + 1)(x - 2) as well; and x(x - 1)^2 is x·(x - 1)^2, as on paper.
+      const times = (t: Term) => t.t === 'op' && t.op === 'apply' && t.args.length === 2
+        && ((t.args[0].t === 'sym' && t.args[0].name === x) || t.args[0].t === 'op');
+      const products = (t: Term): Term => t.t !== 'op' ? t
+        : times(t) ? op('mul', products(t.args[0]), products(t.args[1]))
+        : t.op === 'pow' && times(t.args[0]) ? op('mul', products((t.args[0] as { args: Term[] }).args[0]), op('pow', products((t.args[0] as { args: Term[] }).args[1]), t.args[1]))
+        : { ...t, args: t.args.map(products) };
+      const flat = (t: Term): Term => t.t !== 'op' ? t
+        : t.op === 'mul' ? (() => {
+          const all: Term[] = [];
+          const gather = (u: Term): void => { if (u.t === 'op' && u.op === 'mul') u.args.forEach(gather); else all.push(flat(u)); };
+          gather(t);
+          return all.reduce((p, q) => op('mul', p, q));
+        })()
+        : { ...t, args: t.args.map(flat) };
+      x = objects[0];
+      const written = flat(products(e));
+      body = toVar(written, x);
+      S = on.t === 'op' && on.op === 'keep' ? R : this.resolveOperators(on);
+      name = show(written);
+      label = name.length <= 32 ? name : 'product';
+    }
+    const steps: Proof[] = [];
+    // The factors: as written when it is a product or a quotient, else as Giac factors it.
+    let e = toSym(body, x);
+    const isProduct = (t: Term) => t.t === 'op' && ['mul', 'jmul', 'div', 'neg', 'pow'].includes(t.op);
+    if (!isProduct(e)) {
+      const factored = await factoredExpression(e);
+      if (factored && isProduct(factored) && key(factored) !== key(e)) {
+        steps.push(note(`${show(e)} = ${show(factored)}`, 'Factorization (Giac)'));
+        e = factored;
+      }
+    }
+    const factors: { u: Term; den: boolean; zeros: Term[] }[] = [];
+    let constant: Term = ONE;
+    const walk = (t: Term, den: boolean): void => {
+      if (!symbolsOf(t).has(x)) { constant = fold(den ? op('div', constant, t) : op('mul', constant, t)); return; }
+      if (t.t === 'op') {
+        if (t.op === 'mul' || t.op === 'jmul') { t.args.forEach((a) => walk(a, den)); return; }
+        if (t.op === 'div') { walk(t.args[0], den); walk(t.args[1], !den); return; }
+        if (t.op === 'neg') { constant = fold(op('neg', constant)); walk(t.args[0], den); return; }
+        if (t.op === 'pow' && t.args[1].t === 'num' && t.args[1].q === 1n && t.args[1].p < 0n) { walk(op('pow', t.args[0], { t: 'num', p: -t.args[1].p, q: 1n }), !den); return; }
+      }
+      factors.push({ u: t, den, zeros: [] });
+    };
+    walk(e, false);
+    const D = (await this.analyseRule(x, body, S, null, R)).domain ?? S;
+    const compS = this.componentsOf(S);
+    const compD = this.componentsOf(D);
+    if (!compS || !compD) throw new S4MError(`${shown}: ${show(S)} is not a union of finitely many intervals`);
+    // The zeros of each factor.
+    const points: Term[] = [];
+    const addPoint = async (t: Term | null) => {
+      if (!t || isInf(t)) return;
+      for (const p of points) if ((await this.order(p, t)) === 0) return;
+      points.push(t);
+    };
+    for (const r of [...compS, ...compD]) { await addPoint(r.lo.value); await addPoint(r.hi.value); }
+    const bounded = compS.length > 0 && compS[0].lo.value !== null && compS[compS.length - 1].hi.value !== null;
+    const approx = new Set<string>();
+    for (const f of factors) {
+      const found = await this.factorZeros(f.u, x, S, bounded, shown, steps);
+      for (const z of found.zeros) {
+        await addPoint(z);
+        f.zeros.push(z);
+        if (found.approx) approx.add(key(z));
+      }
+    }
+    const isZeroOf = async (f: { zeros: Term[] }, t: Term) => { for (const z of f.zeros) if ((await this.order(z, t)) === 0) return true; return false; };
+    const kept: Term[] = [];
+    for (const p of points) if (await this.inClosure(compS, p)) kept.push(p);
+    const sorted = await this.sortedPoints(kept, shown);
+    const cols: Point[] = [
+      ...(compS[0].lo.value === null ? [{ at: null, inf: -1 as const }] : []),
+      ...sorted.map((p) => ({ at: p, inf: 0 as const })),
+      ...(compS[compS.length - 1].hi.value === null ? [{ at: null, inf: 1 as const }] : []),
+    ];
+    const zones: SignTable['zones'] = [];
+    for (let i = 0; i + 1 < cols.length; i++) {
+      const m = between(cols[i], cols[i + 1]);
+      zones.push(!(await this.inComponents(compS, m)) ? 'outside' : (await this.inComponents(compD, m)) ? 'defined' : 'undefined');
+    }
+    const valueAt = async (u: Term, t: Term): Promise<Term | null> => {
+      try {
+        const v = fold(replaceX(u, x, t));
+        await this.checkDomains(v);
+        return await this.simplifiedNumber(v);
+      } catch { return null; }
+    };
+    const signText = (s: number) => (s > 0 ? '+' : '−');
+    const rows: SignRow[] = [];
+    const spanSigns: number[][] = zones.map(() => []);
+    const rowOf = async (f: { u: Term; zeros: Term[] }, labelU: string): Promise<SignRow> => {
+      const u = f.u;
+      const at: string[] = [];
+      for (const c of cols) {
+        if (c.inf) { at.push(''); continue; }
+        if (await isZeroOf(f, c.at!)) { at.push('0'); continue; }
+        const v = await valueAt(u, c.at!);
+        at.push(v === null ? '‖' : (await this.order(v, ZERO)) === 0 ? '0' : '');
+      }
+      const signs: string[] = [];
+      for (let i = 0; i < zones.length; i++) {
+        if (zones[i] !== 'defined') { signs.push(''); continue; }
+        const t = between(cols[i], cols[i + 1]);
+        const v = await valueAt(u, t);
+        const s = v ? await this.order(v, ZERO) : null;
+        if (!s) throw new S4MError(`${shown}: the sign of ${show(u)} at ${show(t)} could not be decided`);
+        spanSigns[i].push(s);
+        signs.push(signText(s));
+      }
+      return { label: labelU, at, on: signs };
+    };
+    // One factor alone is the expression itself: its row only.
+    if (factors.length > 1 || !(constant.t === 'num' && constant.p === constant.q)) {
+      if (!(constant.t === 'num' && constant.p === constant.q)) rows.push(await rowOf({ u: constant, zeros: [] }, show(constant)));
+      for (const f of factors) rows.push(await rowOf(f, f.den ? `${show(f.u)} (denominator)` : show(f.u)));
+    } else {
+      for (const f of factors) await rowOf(f, show(f.u));
+    }
+    // The whole expression: the rule of signs on each interval; 0 where a factor of the numerator vanishes, ‖ where it is not defined.
+    const whole: SignRow = { label, at: [], on: [] };
+    const exprSigns: (number | null)[] = [];
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.inf) { whole.at.push(''); continue; }
+      const inD = await this.inComponents(compD, c.at!);
+      if (!inD) { whole.at.push((await this.inComponents(compS, c.at!)) || (i > 0 && i < cols.length - 1) ? '‖' : ''); continue; }
+      let mark = '';
+      for (const f of factors) {
+        if (!(await isZeroOf(f, c.at!))) continue;
+        if (f.den) { mark = '‖'; break; }
+        mark = '0';
+      }
+      if (!mark) {
+        const v = await valueAt(toSym(body, x), c.at!);
+        mark = v === null ? '‖' : (await this.order(v, ZERO)) === 0 ? '0' : '';
+      }
+      whole.at.push(mark);
+    }
+    for (let i = 0; i < zones.length; i++) {
+      if (zones[i] !== 'defined') { whole.on.push(''); exprSigns.push(null); continue; }
+      const s = spanSigns[i].reduce((p, q) => p * q, 1);
+      whole.on.push(signText(s));
+      exprSigns.push(s);
+    }
+    rows.push(whole);
+    steps.push(note(`The sign of each factor on each interval`, 'each factor is continuous there and does not vanish: one value tells its sign (intermediate value theorem); the sign of a product or a quotient by the rule of signs'));
+    // As a sentence: unions of intervals of one sign.
+    const point = (c: Point) => (c.inf ? (c.inf > 0 ? PLUS_INF : MINUS_INF) : c.at!);
+    const pieces: { s: number; set: Term }[] = [];
+    for (let i = 0; i < zones.length; i++) {
+      const s = exprSigns[i];
+      if (!s) continue;
+      let j = i;
+      while (j + 1 < zones.length && exprSigns[j + 1] === s && whole.at[j + 1] === '') j++;
+      // An end of the set where the expression is defined and not 0 belongs to the interval.
+      const closedAt = async (k: number) => !cols[k].inf && whole.at[k] === '' && (await this.inComponents(compS, cols[k].at!)) && (await this.inComponents(compD, cols[k].at!));
+      const lo = await closedAt(i), hi = await closedAt(j + 1);
+      pieces.push({ s, set: cols[i].inf < 0 && cols[j + 1].inf > 0 ? R : op(lo ? (hi ? 'icc' : 'ico') : hi ? 'ioc' : 'ioo', point(cols[i]), point(cols[j + 1])) });
+      i = j;
+    }
+    const join = (s: number) => pieces.filter((p) => p.s === s).map((p) => show(this.normalized(p.set))).join(' ∪ ');
+    const shownPoint = (c: Point) => (approx.has(key(c.at!)) ? `≈ ${show(c.at!)}` : show(c.at!));
+    const zerosAt = cols.filter((c, i) => whole.at[i] === '0').map(shownPoint);
+    const undefinedAt = cols.filter((c, i) => whole.at[i] === '‖').map(shownPoint);
+    const listed = (xs: string[]) => (xs.length === 1 && xs[0].startsWith('≈') ? `${x} ${xs[0]}` : `${x} = ${xs.join(', ')}`);
+    const parts: string[] = [];
+    if (join(1)) parts.push(`${label} > 0 on ${join(1)}`);
+    if (join(-1)) parts.push(`${label} < 0 on ${join(-1)}`);
+    if (zerosAt.length) parts.push(`${label} = 0 at ${listed(zerosAt)}`);
+    if (undefinedAt.length) parts.push(`not defined at ${listed(undefinedAt)}`);
+    const table: SignTable = {
+      heading: named ? `Signs of ${named}` : `Signs of ${label}, for ${x} ∈ ${show(S)}`,
+      x,
+      points: cols.map((c) => (c.inf ? (c.inf > 0 ? '+∞' : '-∞') : shownPoint(c))),
+      zones, rows,
+      sentence: parts.length ? `Sign: ${parts.join('; ')}.` : '',
+      justification: renderProof(note(`Table of signs of ${name}`, 'zeros and signs of each factor', steps)),
+    };
+    return { table, cols, signs: exprSigns, marks: whole.at, approx, steps, x };
+  }
+
+  /** The zeros of a factor on S: solve, else nsolve on a bounded S. */
+  private async factorZeros(u: Term, x: string, S: Term, bounded: boolean, shown: string, steps: Proof[]): Promise<{ zeros: Term[]; approx: boolean }> {
+    const saved = this.kb.clone();
+    let fresh = `${x}_`;
+    while (this.kb.symbols.has(fresh)) fresh += '_';
+    const prop = op('eq', replaceX(u, x, { t: 'sym', name: fresh }), ZERO);
+    try {
+      this.declare(fresh, 'generic', null, null);
+      await this.hypothesis(op('in', { t: 'sym', name: fresh }, S));
+      let found;
+      let approx = false;
+      try {
+        found = await this.solutions(prop, fresh);
+      } catch {
+        if (!bounded) throw new S4MError(`${shown}: the zeros of ${show(u)} could not be found exactly, and nsolve needs a bounded interval: "signs(…, on [a, b])"`);
+        found = await this.solutions(prop, fresh, false, 10);
+        approx = true;
+      }
+      const set = found.set;
+      steps.push(note(`${show(u)} = 0: ${x} ∈ ${show(set).split(fresh).join(x)}`, 'Zeros of a factor', [renamed(found.proof, fresh, x)]));
+      if (set.t === 'op' && set.op === 'finite') return { zeros: set.args, approx };
+      throw new S4MError(`${shown}: ${show(u)} vanishes at infinitely many points (${show(set).split(fresh).join(x)}); give a bounded interval: "signs(…, on [a, b])"`);
+    } finally {
+      this.kb.restore(saved);
+    }
   }
 
   // ---------------------------------------------------------------- zeros and sign of f
@@ -591,7 +1453,7 @@ export abstract class VariationsEngine extends AnalysisEngine {
    * asymptotes, the extrema and the ends. The curve itself is sampled where it
    * is drawn (the notebook samples it again when the window changes).
    */
-  protected async graphOf(b: Built): Promise<GraphData> {
+  protected async graphOf(b: Built, given?: Convexity['inflections']): Promise<GraphData> {
     const { st, cols } = b;
     const body = partsOf(st.fn).body;
     // The window from the points of the table, its zeros left out (they lie between them, or near).
@@ -637,13 +1499,26 @@ export abstract class VariationsEngine extends AnalysisEngine {
         if (Number.isFinite(lim) && (!c.inD || !cont)) { points.push({ x: x0, y: lim, filled: false }); important.push(lim); }
       }
     }
+    // The inflection points, drawn apart (a diamond).
+    let inflections = given;
+    if (!inflections) {
+      try {
+        inflections = (await this.convexity(st.name, st.fn, st.S, b.D, `graph ${st.name}`, !!b.period)).inflections;
+      } catch { inflections = []; }
+    }
+    for (const p of inflections) {
+      const [px, py] = [floatOf(p.at), floatOf(p.value)];
+      if (Number.isFinite(px) && Number.isFinite(py)) points.push({ x: px, y: py, filled: true, inflection: true, label: `(${p.approx ? '≈ ' : ''}${show(p.at)}, ${p.approx ? '≈ ' : ''}${show(p.value)})` });
+    }
     const samples = sampleCurves(body, st.x, xmin, xmax, periodicCopies(breaks, period, xmin, xmax)).flat().map((p) => p[1]);
     const [ymin, ymax] = yWindow(important, samples);
     const fmt = (v: number) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toPrecision(3));
     const window = b.period ? `two periods, ${st.x} ∈ [-${show(b.period)}, ${show(b.period)}]` : `${st.x} ∈ [${fmt(xmin)}, ${fmt(xmax)}]`;
     // Asymptotes: the verticals labelled, the horizontal and oblique ones drawn from the last point of the table.
     const asym = await this.asymptotesOf(b).catch(() => [] as Asymptote[]);
-    const lines = asym.filter((a) => a.line).map((a) => ({ ...a.line!, from: a.line!.side > 0 ? (finite.length ? Math.max(...finite) : 0) : (finite.length ? Math.min(...finite) : 0) }));
+    // An affine f is its own asymptote: not drawn twice.
+    const itself = (l: { a: number; b: number }) => [-2, 0.5, 3].every((v) => Math.abs(evalAt(body, st.x, v) - (l.a * v + l.b)) < 1e-9 * (1 + Math.abs(l.b)));
+    const lines = asym.filter((a) => a.line && !itself(a.line)).map((a) => ({ ...a.line!, from: a.line!.side > 0 ? (finite.length ? Math.max(...finite) : 0) : (finite.length ? Math.min(...finite) : 0) }));
     const verticalLabels = asym.filter((a) => a.vertical !== undefined && Number.isFinite(a.vertical)).map((a) => ({ x: a.vertical!, label: a.verticalLabel ?? '' }));
     return {
       lines, verticalLabels,
@@ -695,16 +1570,29 @@ export abstract class VariationsEngine extends AnalysisEngine {
     // The table itself: as text in the console, drawn in the notebook (its justification folded).
     const t = this.written(b);
     t.heading = '';
-    t.graph = await this.graphOf(b);
+    // The convexity: its lines after the sign, its inflection points on the graph.
+    let convexLines: string[];
+    let inflections: Convexity['inflections'] = [];
+    try {
+      const c = await this.convexity(name, fn, b.st.S, b.D ?? D, `about ${name}`, !!b.period);
+      inflections = c.inflections;
+      convexLines = await this.convexityLines(name, c, b);
+    } catch (e) {
+      const why = (e instanceof Error ? e.message : String(e)).replace(/^about \S+: /, '').split('\n')[0];
+      convexLines = [`Convexity: not computed (${why})`];
+    }
+    t.graph = await this.graphOf(b, inflections);
     this.lastTable = t;
     lines.push(TABLE_MARK);
     const pieces: string[] = [];
     for (let i = 0; i < b.spans.length; i++) {
       const s = b.spans[i];
       if (s.kind !== 'defined') continue;
-      // Intervals cut only by a zero of f: one interval of monotonicity.
+      // Intervals cut by a zero of f, or by a point where f is continuous (x³ at 0, where ∂f vanishes):
+      // increasing on [a, c] and on [c, b], it is on [a, b].
       let j = i;
-      while (j + 1 < b.spans.length && b.spans[j + 1].kind === 'defined' && b.spans[j + 1].sign === s.sign && b.cols[j + 1].zero) j++;
+      const joins = (c: (typeof b.cols)[number]) => c.zero || (c.inD && c.inS && c.contL && c.contR);
+      while (j + 1 < b.spans.length && b.spans[j + 1].kind === 'defined' && b.spans[j + 1].sign === s.sign && joins(b.cols[j + 1])) j++;
       const word = s.sign > 0 ? 'increasing' : s.sign < 0 ? 'decreasing' : 'constant';
       pieces.push(`${s.sign !== 0 && b.notes.length ? 'strictly ' : ''}${word} on ${show(this.spanSet(b.cols[i], b.cols[j + 1]))}`);
       i = j;
@@ -712,6 +1600,7 @@ export abstract class VariationsEngine extends AnalysisEngine {
     const period = b.period ? `${name} is ${show(b.period)}-periodic; on one period, ` : '';
     lines.push(`Variations: ${period}${pieces.join(', ')}`);
     if (b.signs) lines.push(b.signs);
+    lines.push(...convexLines);
     for (const l of await this.extremaOf(b)) if (/^local /i.test(l)) lines.push(l);
     const max = await this.extremumOf(b, true);
     const min = await this.extremumOf(b, false);
@@ -871,6 +1760,7 @@ export abstract class VariationsEngine extends AnalysisEngine {
     }
     if (prop.op === 'regular' && this.asFunction(prop.args[0])) return this.regularity(prop.args[0], prop.args[1], (prop.args[2] as { p: bigint }).p === 1n, show(prop));
     if (prop.op === 'signed' && this.asFunction(prop.args[0])) return this.signQuestion(prop);
+    if (prop.op === 'convex' && this.asFunction(prop.args[0])) return this.convexQuestion(prop);
     if (prop.op === 'regularAt' && this.asFunction(prop.args[0])) return this.regularityAt(prop.args[0], prop.args[1], (prop.args[2] as { p: bigint }).p === 1n, show(prop));
     if (['is:injective', 'is:surjective', 'is:bijective'].includes(prop.op) && this.asFunction(prop.args[0])) {
       const f = prop.args[0];
@@ -1174,7 +2064,7 @@ export abstract class VariationsEngine extends AnalysisEngine {
     if (prop.t !== 'op' || (prop.op !== 'is:even' && prop.op !== 'is:odd')) return null;
     const f = prop.args[0];
     const fn = this.asFunction(f);
-    if (!fn) return null;
+    if (!fn) return this.numberParity(f, prop.op === 'is:even');
     const name = f.t === 'sym' ? f.name : 'f';
     const { x, body } = partsOf(fn);
     const D = (f.t === 'sym' ? this.kb.symbols.get(f.name)?.domain : undefined) ?? (await this.analyseRule(x, body, partsOf(fn).start, null, R)).domain ?? partsOf(fn).start;
@@ -1187,6 +2077,23 @@ export abstract class VariationsEngine extends AnalysisEngine {
     if (verdict === true) return { value: 'True', proof: note(`${name} is ${word}: ${statement} for every ${x} ∈ D_${name}`, why) };
     if (verdict === false) return { value: 'False', proof: note(`${name} is not ${word}`, why) };
     return { value: 'Unknown', proof: note(`${name} is ${word}: ${why}`, why) };
+  }
+
+  /** A question, decided as a question of the user is (definitions expanded). */
+  protected abstract decide(prop: Term): Promise<Answer>;
+
+  /** n is even, n is odd, for an object that is not a function: n ∈ 2ℤ, n ∈ 2ℤ + 1. */
+  protected async numberParity(n: Term, even: boolean): Promise<Answer | null> {
+    if (this.isSet(n)) return null;
+    const twoZ = op('mul', num(2n), { t: 'set', name: 'Z' });
+    const a = await this.decide(op('in', n, even ? twoZ : op('add', twoZ, num(1n))));
+    const word = even ? 'even' : 'odd';
+    const stated = `${show(n)} is ${word}`;
+    const why = `by definition: ${show(n)} ${a.value === 'False' ? '∉' : '∈'} ${even ? '2ℤ' : '2ℤ + 1'}`;
+    const children = a.proof ? [a.proof] : [];
+    if (a.value === 'True') return { ...a, proof: note(stated, why, children) };
+    if (a.value === 'False') return { ...a, proof: note(`¬(${stated})`, why, children) };
+    return a;
   }
 
   // ---------------------------------------------------------------- the function studied

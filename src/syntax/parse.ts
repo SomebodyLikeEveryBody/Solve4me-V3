@@ -5,6 +5,7 @@ import { parse as peggyParse, SyntaxError as PeggySyntaxError } from './parser.g
 export type Statement =
   | { kind: 'empty' }
   | { kind: 'let-def'; name: string; value: Term }
+  | { kind: 'let-tuple'; names: string[]; value: Term }
   | { kind: 'let-sort'; name: string; sort: string }
   | { kind: 'let-in'; names: string[]; rel: 'in' | 'subseteq' | 'subsetneq'; set: Term; cond: Term | null }
   | { kind: 'assume'; prop: Term }
@@ -12,7 +13,7 @@ export type Statement =
   | { kind: 'nsolve'; prop: Term; unknown: string | null; digits: Term | null }
   | { kind: 'theorem'; name: string; title: string | null; forward: boolean; vars: string[]; body: Term }
   | { kind: 'unset'; name: string }
-  | { kind: 'about'; name: string; all: boolean }
+  | { kind: 'about'; name: string; all: boolean; expr?: Term }
   | { kind: 'why'; prop: Term }
   | { kind: 'factor'; expr: Term; field: 'Q' | 'R' | 'C' | 'N' | 'Z' }
   | { kind: 'eval'; expr: Term }
@@ -23,7 +24,7 @@ export class S4MSyntaxError extends Error {}
 function foldAll(st: Statement): Statement {
   const f = (t: Term | null) => (t ? fold(t) : t);
   switch (st.kind) {
-    case 'let-def': return { ...st, value: fold(st.value) };
+    case 'let-def': case 'let-tuple': return { ...st, value: fold(st.value) };
     case 'let-in': return { ...st, set: fold(st.set), cond: f(st.cond) };
     case 'assume': case 'why': case 'query': case 'solve': return { ...st, prop: fold(st.prop) };
     case 'nsolve': return { ...st, prop: fold(st.prop), digits: st.digits ? fold(st.digits) : null };

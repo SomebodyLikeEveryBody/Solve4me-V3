@@ -62,6 +62,8 @@ export interface SymbolInfo {
   at: number;
   /** For an object defined by a rounding (d := approx(π)): its value as a decimal, 3.141592654. */
   shownAs?: string;
+  /** A component of a tuple declared in a set of tuples (p_1 for Let p ∈ ℝ²): named by the engine. */
+  component?: boolean;
   /** For a function defined by a rule (f := ƒ(…)): the set of the elements that have an image, D_f; null if not computed. */
   domain?: Term | null;
   /** Its image, Im_f = f(D_f); null if not computed. */

@@ -16,6 +16,8 @@ export interface GraphPoint {
   /** Full: a value reached; hollow: a limit not reached. */
   filled: boolean;
   label?: string;
+  /** An inflection point: drawn apart. */
+  inflection?: boolean;
 }
 
 export interface GraphData {
@@ -34,11 +36,19 @@ export interface GraphData {
   breaks: number[];
   /** Vertical asymptotes, at the points where a limit is infinite. */
   asymptotes: number[];
+  /** Horizontal and oblique asymptotes y = a·x + b, drawn from `from` towards the side of ±∞. */
+  lines: { a: number; b: number; side: 1 | -1; from: number; label: string; below?: boolean }[];
+  /** The equations written along the vertical asymptotes. */
+  verticalLabels: { x: number; label: string }[];
   /** Points of the table (one period for a periodic f: repeated where drawn). */
   points: GraphPoint[];
   period: number | null;
   /** Ticks on the x-axis in multiples of π/2 (a periodic or trigonometric function). */
   piTicks: boolean;
+  /** Several curves (graph(f, g, …)): the name in the legend, the other curves, their intersection points. */
+  legend?: string;
+  others?: GraphData[];
+  intersections?: GraphPoint[];
 }
 
 /** The value of a closed number, as a float (from its exact enclosure); NaN if it cannot be enclosed. */

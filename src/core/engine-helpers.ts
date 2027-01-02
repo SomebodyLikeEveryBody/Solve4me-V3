@@ -17,7 +17,7 @@ export function isRounding(t: Term): t is Extract<Term, { t: 'op' }> {
 /** Something computed once, at the statement: a rounding, approx, or solve(…). */
 export function containsRounding(t: Term): boolean {
   if (t.t !== 'op') return false;
-  return t.op === 'solve' || t.op === 'nsolve' || t.op === 'image' || t.op === 'fn:re' || t.op === 'fn:im' || t.op === 'setof' || t.op === 'select' || t.args.some(containsRounding) || isRounding(t);
+  return t.op === 'solve' || t.op === 'nsolve' || t.op === 'image' || t.op === 'fn:re' || t.op === 'fn:im' || t.op === 'setof' || t.op === 'select' || ['ifactor', 'divisors', 'gcd', 'lcm', 'mod'].includes(t.op) || t.args.some(containsRounding) || isRounding(t);
 }
 
 export function proofMentions(p: Proof, mentions: (t: Term) => boolean): boolean {

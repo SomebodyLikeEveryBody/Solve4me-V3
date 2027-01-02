@@ -12,6 +12,7 @@ import { isLambda, partsOf, type Lambda } from './functions';
 import { normalizeRealSet } from './setcompare';
 import { approximateSet, solve, type Solutions } from './solve';
 import { S4MError } from './errors';
+import { divisors, euclid, factorize, gcd, lcm, showFactors } from './arith';
 import { enclose } from './intervals';
 import { compare, intervalsOf, periodic, periodicWithin, plus, sumOfSets, times, unionOf } from './periodic';
 import { betaReduce, hasDecimals, hasVariable, isAlgebraicForm, isRealSet, isRounding, tidy } from './engine-helpers';
@@ -55,6 +56,10 @@ export abstract class EngineCore {
         const info = f.t === 'sym' ? this.kb.symbols.get(f.name) : undefined;
         const which = u.op === 'srcof' ? 0 : 1;
         if (info?.value && isLambda(info.value)) return which === 0 ? partsOf(info.value).start : partsOf(info.value).arrival;
+        // A tuple (a, b, c): from ⟦1, 3⟧ to {a, b, c}, its image.
+        if (info?.value && info.value.t === 'op' && info.value.op === 'tuple') {
+          return which === 0 ? op('inter', op('icc', num(1n), num(BigInt(info.value.args.length))), { t: 'set', name: 'Z' }) : op('finite', ...info.value.args);
+        }
         const declared = this.kb.hyps.find((h) => h.prop.t === 'op' && h.prop.op === 'in' && key(h.prop.args[0]) === key(f)
           && h.prop.args[1].t === 'op' && (h.prop.args[1].op === 'Fun' || h.prop.args[1].op === 'FA'));
         if (!declared) throw new S4MError(`${show(u)}: ${show(f)} is not a function (no rule, no declaration ${show(f)} ∈ 𝓕(A → B))`);
@@ -63,6 +68,9 @@ export abstract class EngineCore {
       if (u.op === 'dom' || u.op === 'imof') {
         const f = u.args[0];
         const info = f.t === 'sym' ? this.kb.symbols.get(f.name) : undefined;
+        if (info?.value && info.value.t === 'op' && info.value.op === 'tuple') {
+          return u.op === 'dom' ? op('inter', op('icc', num(1n), num(BigInt(info.value.args.length))), { t: 'set', name: 'Z' }) : op('finite', ...info.value.args);
+        }
         if (!info || !info.value || !isLambda(info.value)) throw new S4MError(`${show(u)}: ${show(f)} is not a function defined by a rule`);
         const value = u.op === 'dom' ? info.domain : info.image;
         if (!value) throw new S4MError(`${show(u)} could not be computed`);
@@ -80,7 +88,10 @@ export abstract class EngineCore {
       prev = key(e);
       e = replaceSymbols(e, values);
     }
-    return this.resolveOperators(betaReduce(this.functionsOf(e), (u) => this.isSet(u)));
+    const r = this.resolveOperators(betaReduce(this.functionsOf(e), (u) => this.isSet(u)));
+    // m_3(2), m_3 = f: the function taken out of a tuple, then applied.
+    const again = betaReduce(r, (u) => this.isSet(u));
+    return key(again) === key(r) ? r : this.resolveOperators(again);
   }
 
   /** ƒ(A → B, f) and f|_A as functions: the rule of f with the new sets. */
@@ -94,11 +105,21 @@ export abstract class EngineCore {
   protected restricted(t: Extract<Term, { t: 'op' }>): Lambda {
     const [g, A, B] = t.args;
     const info = g.t === 'sym' ? this.kb.symbols.get(g.name) : undefined;
-    const f = info?.value && isLambda(info.value) ? info.value : isLambda(g) ? g : null;
+    const value = info?.value ?? g;
+    const f = isLambda(value) ? value : value.t === 'op' && value.op === 'tuple' ? this.tupleRule(value) : null;
     if (!f) throw new S4MError(`${show(t)}: ${show(g)} is not a function defined by a rule`);
     const { x, body, arrival } = partsOf(f);
     const keep = B.t === 'op' && B.op === 'keep';
-    return op('lambda', { t: 'var', name: x }, body, this.resolveOperators(A), keep ? arrival : this.resolveOperators(B)) as Lambda;
+    // ƒ(f within A → B): the sets to deduce, within A and B.
+    const set = (S: Term) => (S.t === 'op' && S.op === 'auto' ? op('auto', this.resolveOperators(S.args[0])) : this.resolveOperators(S));
+    return op('lambda', { t: 'var', name: x }, body, set(A), keep ? arrival : set(B)) as Lambda;
+  }
+
+  /** (a, b, c) as a function: k ↦ a if k = 1, b if k = 2, c if k = 3, from ⟦1, 3⟧ onto {a, b, c}. */
+  protected tupleRule(t: Extract<Term, { t: 'op' }>): Lambda {
+    const k: Term = { t: 'var', name: 'k' };
+    const body = op('pieces', ...t.args.map((c, j) => op('piece', c, op('eq', k, num(BigInt(j + 1))))));
+    return op('lambda', k, body, op('inter', op('icc', num(1n), num(BigInt(t.args.length))), { t: 'set', name: 'Z' }), op('finite', ...t.args)) as Lambda;
   }
 
   /** A subset of ℝ in its simplest form, if it can be computed. */
@@ -114,6 +135,18 @@ export abstract class EngineCore {
   protected resolveOperators(t: Term): Term {
     if (t.t !== 'op') return t;
     const args = t.args.map((a) => this.resolveOperators(a));
+    // a ∣ b, a a known integer: b ∈ aℤ (0 ∣ b: b = 0). With a letter for a, it stays as it is.
+    if (t.op === 'divides') {
+      const [a, b] = args.map(fold);
+      const integer = (u: Term) => {
+        if (u.t === 'num' && u.q !== 1n) throw new S4MError(`${show(op('divides', a, b))}: divisibility is between integers, and ${show(u)} is not one`);
+      };
+      integer(a);
+      integer(b);
+      if (a.t !== 'num') return op('divides', a, b);
+      if (a.p === 0n) return op('eq', b, num(0n));
+      return this.resolveOperators(op('in', b, op('mul', a, { t: 'set', name: 'Z' })));
+    }
     // A + B, A - B between two sets: {a + b}, {a - b} (Minkowski); ∖ is the set difference.
     if ((t.op === 'add' || t.op === 'sub') && args.every((a) => this.isSet(a))) return this.sumOfSets(t, args[0], args[1]);
     // (I + pℤ) ∩ J, J bounded: the copies of I that meet J.
@@ -125,6 +158,28 @@ export abstract class EngineCore {
         const within = periodicWithin(P.args[0], P.args[1], Ji[0]);
         if (within) return within;
       }
+    }
+    // Eⁿ, n a number: the n-tuples of elements of E; E^A, A a set: the functions from A to E, 𝓕(A → E).
+    if (t.op === 'pow' && this.isSet(args[0])) {
+      const [E, n] = args;
+      if (this.isSet(n)) return op('Fun', n, E);
+      if (n.t === 'num' && n.q === 1n && n.p === 0n) return op('finite', op('tuple')); // E⁰ = {()}
+      if (n.t === 'num' && n.q === 1n && n.p >= 0n) return op('tpow', E, n);
+      throw new S4MError(`${show(t)}: the exponent of a set is a natural number (the ${show(n)}-tuples) or a set (the functions from it to ${show(E)})`);
+    }
+    if (t.op === 'tprod' && !args.every((a) => this.isSet(a))) {
+      const bad = args.find((a) => !this.isSet(a))!;
+      throw new S4MError(`Non-sense: ${show(t)} is a Cartesian product, and ${show(bad)} is not a set`);
+    }
+    // p(k), p a tuple: its k-th component.
+    if (t.op === 'apply' && args.length === 2 && args[0].t === 'op' && args[0].op === 'tuple') {
+      const [p, k] = args;
+      const n = (p as Extract<Term, { t: 'op' }>).args.length;
+      if (k.t === 'num') {
+        if (k.q === 1n && k.p >= 1n && k.p <= BigInt(n)) return (p as Extract<Term, { t: 'op' }>).args[Number(k.p) - 1];
+        throw new S4MError(`${show(p)}(${show(k)}): ${show(k)} ∉ ⟦1, ${n}⟧, the start set of the tuple`);
+      }
+      if (this.isSet(k) || k.t === 'op' && k.op === 'tuple') throw new S4MError(`${show(p)}(${show(k)}): a tuple takes an integer of ⟦1, ${n}⟧`);
     }
     // A set multiplied by a number and shifted: 2ℤ, 2ℤ + 1, ⅈℝ₊, πℤ + π/2 (a·S + b).
     const scaled = this.scaledSet(t.op, args);
@@ -193,7 +248,7 @@ export abstract class EngineCore {
       for (const e of t.args) {
         const v = e.t === 'num' ? e : fold(e); // a number keeps its decimal writing (approx)
         // An approximated complex number (1.414 - 3.142ⅈ) is kept as written too.
-        if (v.t === 'num' || (isAlgebraicForm(v) && hasDecimals(v)) || symbolsOf(v).size || this.isSet(v)) items.push(v);
+        if (v.t === 'num' || (isAlgebraicForm(v) && hasDecimals(v)) || symbolsOf(v).size || this.isSet(v) || (v.t === 'op' && (v.op === 'tuple' || v.op === 'lambda'))) items.push(v);
         else {
           const st = parseStatement(await evaluate(v));
           items.push(st.kind === 'eval' ? await algebraicValue(st.expr) : v);
@@ -265,7 +320,7 @@ export abstract class EngineCore {
   /** Whether a term denotes a set: a set construct, or an object declared as one. */
   protected isSet(t: Term): boolean {
     if (t.t === 'set') return true;
-    if (t.t === 'op') return ['icc', 'ioo', 'ico', 'ioc', 'periodic', 'finite', 'Pow', 'FA', 'Fun', 'setminus', 'union', 'inter', 'solve', 'nsolve', 'affset', 'image', 'builder', 'setof'].includes(t.op);
+    if (t.t === 'op') return ['icc', 'ioo', 'ico', 'ioc', 'periodic', 'finite', 'Pow', 'FA', 'Fun', 'tprod', 'tpow', 'setminus', 'union', 'inter', 'solve', 'nsolve', 'affset', 'image', 'builder', 'setof'].includes(t.op);
     if (t.t !== 'sym') return false;
     const info = this.kb.symbols.get(t.name);
     if (info?.sort === 'Set') return true;
@@ -287,7 +342,7 @@ export abstract class EngineCore {
     if (!info || info.sort !== null) return false;
     if (info.kind === 'defined' && info.value) {
       const v = info.value;
-      return !isLambda(v) && !(v.t === 'op' && v.op === 'restrict') && !this.isSet(v) && !(v.t === 'sym' && !this.isNumberObject(v.name));
+      return !isLambda(v) && !(v.t === 'op' && (v.op === 'restrict' || v.op === 'tuple' || v.op === 'rel')) && !this.isSet(v) && !(v.t === 'sym' && !this.isNumberObject(v.name));
     }
     const numbers = (S: Term): boolean => {
       if (S.t === 'set') return true;
@@ -312,12 +367,17 @@ export abstract class EngineCore {
     if (t.op === 'apply' && args.length === 2 && args[0].t === 'sym' && this.isNumberObject(args[0].name)) {
       return op('mul', args[0], args[1]);
     }
+    // (x - 1)(x + 2): brackets after an arithmetic expression of numbers multiply, as on paper.
+    if (t.op === 'apply' && args.length === 2 && args[0].t === 'op' && ['add', 'sub', 'mul', 'jmul', 'div', 'pow', 'neg', 'apply'].includes(args[0].op)
+      && [...symbolsOf(args[0])].every((s) => { const v = this.kb.symbols.get(s)?.value; return !v || !(isLambda(v) || this.isSet(v) || (v.t === 'op' && (v.op === 'tuple' || v.op === 'rel'))); })) {
+      return op('mul', args[0], args[1]);
+    }
     // A space between two objects: their product, refused between two functions or two sets.
     if (t.op === 'jmul') {
       const [a, b] = args;
       const fn = (u: Term) => isLambda(u) || (u.t === 'sym' && !!this.kb.symbols.get(u.name)?.value && isLambda(this.kb.symbols.get(u.name)!.value!));
       if (fn(a) && fn(b)) throw new S4MError(`${show(a)} ${show(b)}: two functions side by side have no meaning yet (the composition will be written ∘); for the product of their values, write ${show(a)}(x)·${show(b)}(x)`);
-      if (this.isSet(a) && this.isSet(b)) throw new S4MError(`${show(a)} ${show(b)}: two sets side by side have no meaning (there is no Cartesian product yet); write ${show(a)} ∩ ${show(b)}, ${show(a)} ∪ ${show(b)} or ${show(a)} + ${show(b)}`);
+      if (this.isSet(a) && this.isSet(b)) throw new S4MError(`${show(a)} ${show(b)}: two sets side by side have no meaning; write ${show(a)} × ${show(b)} for their Cartesian product, or ${show(a)} ∩ ${show(b)}, ${show(a)} ∪ ${show(b)}, ${show(a)} + ${show(b)}`);
       return op('mul', a, b);
     }
     return { ...t, args };
@@ -409,6 +469,87 @@ export abstract class EngineCore {
         return simpler;
       }
     }
+    // {x ∈ A | P ∨ Q}: {x ∈ A | P} ∪ {x ∈ A | Q}, when each part is computed.
+    if (node.t === 'op' && node.op === 'builder' && args[0].t === 'var' && args[2].t === 'op' && args[2].op === 'or') {
+      const [x, A, P] = args;
+      const outer = this.notes;
+      this.notes = [];
+      const parts: Term[] = [];
+      for (const d of (P as Extract<Term, { t: 'op' }>).args) {
+        const r = await this.resolveRounding(op('builder', x, A, d)).catch(() => null);
+        if (!r || (r.t === 'op' && r.op === 'builder')) break;
+        parts.push(r);
+      }
+      this.notes = outer;
+      if (parts.length === (P as Extract<Term, { t: 'op' }>).args.length) {
+        const joined = parts.slice(1).reduce((u, v) => op('union', u, v), parts[0]);
+        const listed = finiteSet(joined);
+        const result = listed ?? (await this.resolveRounding(this.resolveOperators(joined)).catch(() => joined));
+        this.note({ prop: op('eq', node, result), kind: 'decider', label: `Set in comprehension: the union of ${parts.map(show).join(' and ')}, one for each part of the disjunction`, children: [] });
+        return result;
+      }
+    }
+    // {x ∈ A | x ∈ B}: A ∩ B, when it is simpler ({n ∈ ℤ | 3 ∣ n} = 3ℤ).
+    if (node.t === 'op' && node.op === 'builder' && args[0].t === 'var') {
+      const [x, A, P] = args;
+      const name = (x as { name: string }).name;
+      const free = (u: Term): boolean => !(u.t === 'var' && u.name === name) && (u.t !== 'op' || u.args.every(free));
+      if (P.t === 'op' && P.op === 'in' && P.args[0].t === 'var' && P.args[0].name === name && free(P.args[1])) {
+        const outer = this.notes;
+        this.notes = [];
+        const r = await this.resolveRounding(this.resolveOperators(op('inter', A, P.args[1]))).catch(() => null);
+        this.notes = outer;
+        if (r && !(r.t === 'op' && r.op === 'inter')) {
+          this.note({ prop: op('eq', node, r), kind: 'decider', label: `Set in comprehension: ${show(A)} ∩ ${show(P.args[1])}`, children: [] });
+          return r;
+        }
+      }
+    }
+    // {x ∈ A | x ∣ m}, m a known integer ≠ 0: x is among ±divisors(m), kept when it is in A.
+    if (node.t === 'op' && node.op === 'builder' && args[0].t === 'var') {
+      const [x, A, P] = args;
+      // x ∣ m alone, or as one of the conditions of a conjunction (x ∣ m ∧ x > 0).
+      const conjuncts = P.t === 'op' && P.op === 'and' ? P.args : [P];
+      const bound = conjuncts.find((c) => c.t === 'op' && c.op === 'divides' && c.args[0].t === 'var' && c.args[0].name === (x as { name: string }).name);
+      const m = bound && bound.t === 'op' ? fold(bound.args[1]) : null;
+      if (m && m.t === 'num' && m.q === 1n && m.p !== 0n) {
+        const ds = divisors(m.p);
+        const candidates = op('finite', ...[...ds.map((d) => num(-d)).reverse(), ...ds.map((d) => num(d))]);
+        const rest = conjuncts.filter((c) => c !== bound);
+        const outer = this.notes;
+        this.notes = [];
+        const result = await this.resolveRounding(op('builder', x, candidates, rest.length ? op('and', op('in', x, A), ...rest) : op('in', x, A)));
+        this.notes = outer;
+        const n = m.p < 0n ? -m.p : m.p;
+        const kept = [...(A.t === 'set' && A.name === 'Z' ? [] : [`in ${show(A)}`]), ...rest.map(show)];
+        const within = kept.length ? `, kept when ${kept.join(' and ')}` : '';
+        this.note({ prop: op('eq', node, result), kind: 'decider', label: `the divisors of ${m.p} in ℤ: ± the positive divisors of ${n} = ${this.factorText(n, 1n)}${within}`, children: [] });
+        return result;
+      }
+    }
+    // {x ∈ A | P}, A finite: P decided for each element ({x ∈ ⟦1, 20⟧ | 3 ∣ x}, {d ∈ divisors(12) | d is prime}).
+    if (node.t === 'op' && node.op === 'builder' && args[0].t === 'var') {
+      const listed = finiteSet(args[1]);
+      if (listed && listed.t === 'op' && listed.op === 'finite' && listed.args.length <= 2000 && listed.args.every((e) => symbolsOf(e).size === 0)) {
+        const name = args[0].name;
+        const at = (u: Term, e: Term): Term => (u.t === 'var' && u.name === name ? e : u.t === 'op' ? { ...u, args: u.args.map((w) => at(w, e)) } : u);
+        const kept: Term[] = [];
+        let decided = true;
+        const outer = this.notes;
+        for (const e of listed.args) {
+          this.notes = [];
+          const a = await this.decideExpanded(at(args[2], e)).catch(() => null);
+          if (!a || (a.value !== 'True' && a.value !== 'False')) { decided = false; break; }
+          if (a.value === 'True') kept.push(e);
+        }
+        this.notes = outer;
+        if (decided) {
+          const result = op('finite', ...kept);
+          this.note({ prop: op('eq', node, result), kind: 'decider', label: `Set in comprehension: the condition tested on each of the ${listed.args.length} elements`, children: [] });
+          return result;
+        }
+      }
+    }
     // a·ℤ + b ∩ c·ℤ + d: one lattice, one point or ∅.
     if (node.t === 'op' && node.op === 'inter') {
       const met = await this.intersectLattices(args[0], args[1]);
@@ -423,6 +564,14 @@ export abstract class EngineCore {
       const simpler = await this.discreteImage(e, (xv as { name: string }).name, S);
       if (!(simpler.t === 'op' && simpler.op === 'setof')) return simpler;
     }
+    // factor(n), divisors(n), gcd, lcm, a mod n: integer arithmetic, on known numbers.
+    if (node.t === 'op' && ['ifactor', 'divisors', 'gcd', 'lcm', 'mod'].includes(node.op)) {
+      const done = this.arithmetic(node, args);
+      if (done) return done;
+    }
+    // card(A), len(p): numbers of elements.
+    if (node.t === 'op' && node.op === 'aleph1') throw new S4MError('ℵ₁ is not a number: it is the least uncountable cardinal (compare it with ℵ₀, 𝔠, card(…))');
+    if (node.t === 'op' && (node.op === 'card' || node.op === 'len')) return (this as unknown as { cardinal(t: Term, a: Term): Term }).cardinal(node, args[0]);
     // f(A): the image of a set, as a value.
     if (node.t === 'op' && node.op === 'image' && isLambda(args[0])) return this.imageOfSet(args[0], args[1]);
     // solve(P): the set of solutions, as a value (Let S := solve(x² = 4) gives {-2, 2}).
@@ -483,6 +632,64 @@ export abstract class EngineCore {
 
   /** Simplifications made while resolving a question, to cite in its proof. */
   protected notes: Proof[] = [];
+  /**
+   * factor(n), divisors(n), gcd(a, b, …), lcm(a, b, …), a mod n for known
+   * numbers: the value, the computation noted as a step. Null with letters
+   * (the term stays as it is).
+   */
+  protected arithmetic(node: Extract<Term, { t: 'op' }>, args: Term[]): Term | null {
+    if (args.some((a) => a.t !== 'num')) {
+      if (args.some((a) => symbolsOf(a).size || hasVariable(a))) return null;
+      throw new S4MError(`${show(node)}: ${node.op === 'ifactor' ? 'an integer or a rational' : 'integers'} expected`);
+    }
+    const nums = args as Extract<Term, { t: 'num' }>[];
+    const whole = (u: Extract<Term, { t: 'num' }>): bigint => {
+      if (u.q !== 1n) throw new S4MError(`${show(node)}: ${show(u)} is not an integer`);
+      return u.p;
+    };
+    const step = (value: Term, label: string) => {
+      this.note({ prop: op('eq', node, value), kind: 'decider', label, children: [] });
+      return value;
+    };
+    if (node.op === 'ifactor') {
+      const [x] = nums;
+      if (x.p === 0n) throw new S4MError('0 has no decomposition into prime factors');
+      return step(x, `${show(x)} = ${this.factorText(x.p, x.q)}`);
+    }
+    if (node.op === 'divisors') {
+      const n = whole(nums[0]);
+      if (n === 0n) throw new S4MError('divisors(0): every integer divides 0, the set is not finite');
+      const list = divisors(n);
+      return step(op('finite', ...list.map((d) => num(d))), `the positive divisors of ${n}, from ${n < 0n ? -n : n} = ${this.factorText(n < 0n ? -n : n, 1n)}`);
+    }
+    if (node.op === 'mod') {
+      const [a, n] = nums.map(whole);
+      if (n === 0n) throw new S4MError(`${show(node)}: division by 0`);
+      const { q, r } = euclid(a, n);
+      const shown = (v: bigint) => (v < 0n ? `(${v})` : `${v}`);
+      return step(num(r), `Euclidean division: ${a} = ${shown(n)}·${shown(q)} + ${r}, 0 ≤ ${r} < ${n < 0n ? -n : n}`);
+    }
+    const values = nums.map(whole);
+    const g = node.op === 'gcd';
+    const value = values.reduce((acc, v) => (g ? gcd(acc, v) : lcm(acc, v)), g ? 0n : 1n);
+    const nonzero = values.filter((v) => v !== 0n);
+    if (nonzero.length < values.length) {
+      return step(num(value), g ? 'every integer divides 0' : '0 is a multiple of every integer, the only multiple of 0');
+    }
+    const decomposed = nonzero.map((v) => `${v < 0n ? -v : v} = ${this.factorText(v < 0n ? -v : v, 1n)}`).join(', ');
+    return step(num(value), `${decomposed}: the common primes at their ${g ? 'lowest' : 'highest'} powers`);
+  }
+
+  /** p/q in prime factors: -2²·3·7, 2²·3·5⁻¹·7⁻¹; 1 is the empty product. */
+  protected factorText(p: bigint, q: bigint): string {
+    const sign = p < 0n ? '-' : '';
+    const top = factorize(p < 0n ? -p : p);
+    const bottom = q === 1n ? { factors: [] as [bigint, number][], probable: [] } : factorize(q);
+    const all: [bigint, number][] = [...top.factors, ...bottom.factors.map(([f, k]) => [f, -k] as [bigint, number])].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    if (all.length === 0) return `${sign}1`;
+    return sign + showFactors(all);
+  }
+
   protected note(step: Proof): void {
     if (!this.notes.some((n) => key(n.prop) === key(step.prop))) this.notes.push(step);
   }
